@@ -70,18 +70,20 @@ object Layout {
     }
 
     /** Page, wrapped line and column under the caret. All numbers are 1-based. */
-    fun caretPlace(result: LayoutResult, paragraph: Int, char: Int): CaretPlace {
+    fun caretPlace(result: LayoutResult, paragraph: Int, char: Int, preferPreviousLine: Boolean = false): CaretPlace {
         val pages = result.pages.size.coerceAtLeast(1)
         var lineNo = 0
         var page = 1
         var line = 1
         var column = (char + 1).coerceAtLeast(1)
+        var found = false
         result.pages.forEach { laid ->
             laid.lines.forEach { row ->
                 lineNo++
                 val start = row.startInParagraph
                 val end = start + row.text.length
-                if (row.paragraphIndex == paragraph && char >= start && char <= end) {
+                if (row.paragraphIndex == paragraph && char >= start && char <= end && (!preferPreviousLine || !found)) {
+                    found = true
                     page = laid.index + 1
                     line = lineNo
                     column = (char - start + 1).coerceAtLeast(1)
@@ -218,10 +220,11 @@ object Layout {
         val body = (contentW - para.leftIndentPt - para.rightIndentPt).coerceAtLeast(40.0)
         val rightEdge = left + body
         val segments = segmentsOf(para)
+        val graphemeOffsets = TextBoundaries.offsets(para.text)
         val lines = mutableListOf<LaidLine>()
         segments.forEachIndexed { segmentIndex, segment ->
             val wrapped = wrapSegment(
-                segment.atoms, segment.start, para, segmentIndex == 0, left, rightEdge, marginLeft
+                segment.atoms, segment.start, para, segmentIndex == 0, left, rightEdge, marginLeft, graphemeOffsets
             )
             wrapped.forEachIndexed { index, draft ->
                 val lastOfSegment = index == wrapped.lastIndex
@@ -229,8 +232,10 @@ object Layout {
                 val natural = draft.natural
                 val hasTab = draft.text.contains('\t')
                 val gaps = expandableSpaces(draft.text)
+                // Wrapped trailing spaces are kept in the logical text but must not prevent
+                // justification or add width beyond the right margin.
                 val justify = para.align == Align.JUSTIFY && !lastOfSegment && !hasTab && gaps > 0 &&
-                    natural < draft.box - 0.75
+                    draft.visibleNatural <= draft.box + 0.4
                 val x = when {
                     hasTab || para.align == Align.LEFT || para.align == Align.JUSTIFY -> origin
                     para.align == Align.CENTER -> origin + (draft.box - natural) / 2.0
@@ -266,6 +271,7 @@ object Layout {
         val origin: Double,
         val box: Double,
         val natural: Double,
+        val visibleNatural: Double,
         val height: Double
     )
 
@@ -278,12 +284,13 @@ object Layout {
         firstSegment: Boolean,
         left: Double,
         rightEdge: Double,
-        marginLeft: Double
+        marginLeft: Double,
+        graphemeOffsets: IntArray
     ): List<Draft> {
         if (segment.isEmpty()) {
             val origin = (if (firstSegment) left + para.firstLineIndentPt else left).coerceAtLeast(4.0)
             val box = (rightEdge - origin).coerceAtLeast(20.0)
-            return listOf(Draft("", segmentStart, emptyList(), origin, box, 0.0, lineHeight(emptyList(), para)))
+            return listOf(Draft("", segmentStart, emptyList(), origin, box, 0.0, 0.0, lineHeight(emptyList(), para)))
         }
         val lines = mutableListOf<MutableList<Atom>>()
         var current = mutableListOf<Atom>()
@@ -307,13 +314,23 @@ object Layout {
             if (current.isEmpty()) return atom.text.length <= 1 || width <= box + 0.4
             return startX + width <= origin + box + 0.4
         }
+        fun canBreak(at: Int) = graphemeOffsets.binarySearch(at) >= 0
         segment.forEach { atom ->
-            if (!fits(atom) && current.isNotEmpty() && atom.kind != Kind.SPACE) flush()
+            if (!fits(atom) && current.isNotEmpty() && atom.kind != Kind.SPACE && canBreak(atom.start)) flush()
             if (atom.kind == Kind.WORD && atom.text.length > 1 && !fits(atom)) {
-                atom.text.forEachIndexed { offset, ch ->
-                    val piece = atom.copy(text = ch.toString(), start = atom.start + offset)
-                    if (!fits(piece) && current.isNotEmpty()) flush()
+                // A long word can wrap between graphemes, never inside a surrogate pair,
+                // combining sequence or ZWJ emoji (including across rich-text runs).
+                val end = atom.start + atom.text.length
+                var from = atom.start
+                val at = graphemeOffsets.binarySearch(from)
+                var boundary = if (at >= 0) at + 1 else -at - 1
+                while (from < end) {
+                    val to = minOf(end, graphemeOffsets.getOrElse(boundary) { end })
+                    val piece = atom.copy(text = atom.text.substring(from - atom.start, to - atom.start), start = from)
+                    if (!fits(piece) && current.isNotEmpty() && canBreak(from)) flush()
                     current += piece
+                    from = to
+                    boundary++
                 }
             } else current += atom
         }
@@ -323,7 +340,10 @@ object Layout {
             val text = atoms.joinToString("") { it.text }
             val start = atoms.firstOrNull()?.start ?: segmentStart
             val runs = runsOf(atoms)
-            Draft(text, start, runs, origin, box, widthOf(atoms, origin, marginLeft, para), lineHeight(runs, para))
+            val natural = widthOf(atoms, origin, marginLeft, para)
+            val visibleNatural = if (para.align == Align.JUSTIFY && atoms.lastOrNull()?.kind == Kind.SPACE)
+                widthOf(atoms.dropLastWhile { it.kind == Kind.SPACE }, origin, marginLeft, para) else natural
+            Draft(text, start, runs, origin, box, natural, visibleNatural, lineHeight(runs, para))
         }
     }
 
@@ -434,11 +454,12 @@ object Layout {
                 }
                 val chunk = buf.toString()
                 val font = fontFor(run, line)
-                var width = measureWidth(chunk, font)
-                if (space && extraPerSpace > 0.0) {
-                    val counted = chunk.indices.count { start + it <= lastContent }
-                    width += extraPerSpace * counted
-                }
+                val counted = (lastContent - start + 1).coerceIn(0, chunk.length)
+                // Trailing spaces on justified wrap lines are logical characters but
+                // have no visual stretch/advance. All caret offsets remain available.
+                val visible = if (space && line.justify) chunk.take(counted) else chunk
+                var width = measureWidth(visible, font)
+                if (space && extraPerSpace > 0.0) width += extraPerSpace * counted
                 out += span(run, chunk, x, width, line, start)
                 x += width
             }
@@ -489,13 +510,15 @@ object Layout {
                     lineStart = absoluteStart
                 }
                 if (measureWidth(token, font) > maxW) {
-                    token.forEachIndexed { index, char ->
-                        if (current.isNotEmpty() && measureWidth(current.toString() + char, font) > maxW) {
+                    val offsets = TextBoundaries.offsets(token)
+                    for (i in 0 until offsets.lastIndex) {
+                        val piece = token.substring(offsets[i], offsets[i + 1])
+                        if (current.isNotEmpty() && measureWidth(current.toString() + piece, font) > maxW) {
                             lines += WrappedText(current.toString(), lineStart)
                             current = StringBuilder()
-                            lineStart = absoluteStart + index
+                            lineStart = absoluteStart + offsets[i]
                         }
-                        current.append(char)
+                        current.append(piece)
                     }
                 } else current.append(token)
             }
