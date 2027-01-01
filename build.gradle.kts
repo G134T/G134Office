@@ -14,7 +14,7 @@ plugins {
 }
 
 group = "org.example"
-version = "1.0.1"
+version = file("version.txt").readText().trim().also { require(it.matches(Regex("""\d+\.\d+\.\d+"""))) }
 
 val javafxVersion = "26.0.2"
 val javafxSdkUrl = "https://download2.gluonhq.com/openjfx/$javafxVersion/openjfx-${javafxVersion}_windows-x64_bin-sdk.zip"

@@ -1,6 +1,6 @@
 # Windows CI only. Installs and uninstalls the freshly built installer on an
 # ephemeral runner; do not run on a computer with G134Office already installed.
-param([Parameter(Mandatory = $true)][string]$Installer)
+param([Parameter(Mandatory = $true)][string]$Installer, [Parameter(Mandatory = $true)][string]$LiteInstaller)
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $env:RUNNER_TEMP 'G134Office installer smoke'
 $target = Join-Path $root 'app'
@@ -8,6 +8,7 @@ $logDir = Join-Path $root 'logs'
 $uninstallKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{A3C8E1B0-7D14-4F2A-9C61-G134OFFICE0001}_is1'
 $desktopLink = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'G134Office.lnk'
 $installerPath = (Resolve-Path -LiteralPath $Installer).Path
+$litePath = (Resolve-Path -LiteralPath $LiteInstaller).Path
 
 function Assert-True([bool]$Condition, [string]$Message) {
     if (-not $Condition) { throw $Message }
@@ -24,12 +25,12 @@ function Test-OpenWith([string]$Extension) {
     return ($null -ne $key -and $key.GetValueNames() -contains 'G134Office.Document')
 }
 
-function Run-Setup([string]$Type, [string]$Tasks, [string]$Name, [bool]$ExpectSuccess = $true) {
+function Run-Setup([string]$Type, [string]$Tasks, [string]$Name, [bool]$ExpectSuccess = $true, [string]$SetupPath = $installerPath) {
     $log = Join-Path $logDir "$Name.log"
     $arguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-',
         '/LANG=english', "/TYPE=$Type", "/TASKS=$Tasks", ('/DIR="{0}"' -f $target),
         ('/LOG="{0}"' -f $log))
-    $process = Start-Process -FilePath $installerPath -ArgumentList $arguments -PassThru -Wait
+    $process = Start-Process -FilePath $SetupPath -ArgumentList $arguments -PassThru -Wait
     Write-Host "$Name setup exit code: $($process.ExitCode)"
     if ($ExpectSuccess -and $process.ExitCode -ne 0) { throw "$Name failed; see $log" }
     if (-not $ExpectSuccess -and $process.ExitCode -eq 0) { throw "$Name should have been rejected" }
@@ -53,6 +54,7 @@ $pdfDefault = Get-DefaultAssociation '.pdf'
 try {
     Run-Setup 'full' 'desktopicon,formats\wordopenxml' 'full-install'
     Assert-True (Test-Path -LiteralPath (Join-Path $target 'G134Office.exe')) 'Full executable missing'
+    Assert-True (Test-Path -LiteralPath (Join-Path $target 'G134OfficeUpdater.exe')) 'Updater missing in Full'
     Assert-True (Test-Path -LiteralPath (Join-Path $target 'runtime\lib\modules')) 'Bundled Java runtime missing'
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $target 'G134OfficeLite.exe'))) 'Lite was unexpectedly installed'
     Assert-True (Test-Path -LiteralPath $desktopLink) 'Requested desktop shortcut missing'
@@ -62,6 +64,7 @@ try {
 
     # Switching editions in place must fail without damaging the existing install.
     Run-Setup 'lite' '' 'blocked-edition-switch' $false
+    Run-Setup 'lite' '' 'blocked-standalone-lite-over-full' $false $litePath
     Assert-True (Test-Path -LiteralPath (Join-Path $target 'G134Office.exe')) 'Full install was damaged'
 
     # Temporarily simulate a more recent installed version to exercise the guard.
@@ -96,8 +99,18 @@ try {
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $target 'G134Office.exe'))) 'Full executable was unexpectedly installed'
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $target 'runtime'))) 'Lite unexpectedly includes Java runtime'
     Assert-True (-not (Test-OpenWith '.docx')) 'Lite unexpectedly added DOCX association'
+    Assert-True (Test-Path -LiteralPath (Join-Path $target 'G134OfficeUpdater.exe')) 'Updater missing in Lite'
+    Run-Setup 'lite' '' 'standalone-lite-upgrade' $true $litePath
+    Assert-True (Test-Path -LiteralPath (Join-Path $target 'G134OfficeLite.exe')) 'Standalone Lite failed to update bundled Lite'
     Run-Uninstall 'lite-uninstall'
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $target 'G134OfficeLite.exe'))) 'Lite executable remained'
+    $target = Join-Path $root 'standalone-lite'
+    Run-Setup 'lite' '' 'standalone-lite-install' $true $litePath
+    Assert-True (Test-Path -LiteralPath (Join-Path $target 'G134OfficeLite.exe')) 'Standalone Lite executable missing'
+    Assert-True (Test-Path -LiteralPath (Join-Path $target 'G134OfficeUpdater.exe')) 'Standalone Lite updater missing'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $target 'runtime'))) 'Standalone Lite contains Java'
+    Run-Uninstall 'standalone-lite-uninstall'
+    Assert-True ((Get-Item -LiteralPath $litePath).Length -lt 25MB) 'Standalone Lite installer is too large'
     Write-Host 'Installer smoke tests passed.'
 } finally {
     # Never recursively delete the installation directory. The ephemeral runner

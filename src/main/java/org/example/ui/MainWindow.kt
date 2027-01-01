@@ -1305,7 +1305,17 @@ class MainWindow(private val stage: Stage) {
     }
 
     private fun about() {
-        AboutDialog.create(stage, Theme.pack(currentTheme), ::openProjectPage).showAndWait()
+        AboutDialog.create(stage, Theme.pack(currentTheme), ::openProjectPage, ::checkUpdates).showAndWait()
+    }
+
+    private fun checkUpdates() {
+        val updater = File(System.getProperty("java.home")).parentFile?.resolve("G134OfficeUpdater.exe")
+        if (updater?.isFile == true) {
+            runCatching { ProcessBuilder(updater.absolutePath, "--full").start() }
+                .onFailure { openProjectPage() }
+        } else {
+            openProjectPage()
+        }
     }
 
     private fun openProjectPage() {

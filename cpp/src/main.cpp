@@ -46,6 +46,7 @@ constexpr int ID_ZOOM_RESET = 4023;
 constexpr int ID_FONT = 4024;
 constexpr int ID_DARK = 4025;
 constexpr int ID_ABOUT = 4030;
+constexpr int ID_UPDATES = 4031;
 constexpr int ID_ENC_UTF8 = 4100;
 constexpr int ID_ENC_UTF8BOM = 4101;
 constexpr int ID_ENC_UTF16LE = 4102;
@@ -919,6 +920,7 @@ void buildMenu(HWND window)
     AppendMenuW(view, MF_STRING, ID_DARK, L"Тёмная тема");
 
     HMENU help = CreatePopupMenu();
+    AppendMenuW(help, MF_STRING, ID_UPDATES, L"Проверить обновления...");
     AppendMenuW(help, MF_STRING, ID_ABOUT, L"О программе");
 
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(file), L"Файл");
@@ -1093,6 +1095,22 @@ LRESULT CALLBACK proc(HWND window, UINT msg, WPARAM wparam, LPARAM lparam)
         case ID_ENC_UTF16LE: setEncoding(TextEncoding::Utf16Le); return 0;
         case ID_ENC_UTF16BE: setEncoding(TextEncoding::Utf16Be); return 0;
         case ID_ENC_1251: setEncoding(TextEncoding::Windows1251); return 0;
+        case ID_UPDATES: {
+            std::vector<wchar_t> path(32768);
+            DWORD n = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+            if (n > 0 && n < path.size()) {
+                std::wstring updater(path.data(), n);
+                auto slash = updater.find_last_of(L"\\/");
+                if (slash != std::wstring::npos) {
+                    updater = updater.substr(0, slash + 1) + L"G134OfficeUpdater.exe";
+                    if (GetFileAttributesW(updater.c_str()) != INVALID_FILE_ATTRIBUTES &&
+                        reinterpret_cast<INT_PTR>(ShellExecuteW(window, L"open", updater.c_str(), L"--lite", nullptr, SW_SHOWNORMAL)) > 32)
+                        return 0;
+                }
+            }
+            ShellExecuteW(window, L"open", L"https://github.com/G134T/G134Office/releases", nullptr, nullptr, SW_SHOWNORMAL);
+            return 0;
+        }
         case ID_ABOUT:
             MessageBoxW(
                 window,

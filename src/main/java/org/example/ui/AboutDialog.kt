@@ -23,7 +23,7 @@ import javafx.stage.Window
 internal object AboutDialog {
     const val PROJECT_URL = "https://github.com/G134T/G134Office"
 
-    fun create(owner: Window?, pack: Theme.Pack, openProject: () -> Unit): Dialog<ButtonType> {
+    fun create(owner: Window?, pack: Theme.Pack, openProject: () -> Unit, checkUpdate: () -> Unit): Dialog<ButtonType> {
         val dialog = Dialog<ButtonType>().apply {
             title = "О программе"
             if (owner != null) initOwner(owner)
@@ -54,10 +54,10 @@ internal object AboutDialog {
         (dialog.dialogPane.lookupButton(updateType) as Button).apply {
             id = "about-update"
             isDefaultButton = true
-            tooltip = Tooltip("Открыть GitHub для скачивания новой версии")
+            tooltip = Tooltip("Проверить и скачать обновление с GitHub")
             addEventFilter(ActionEvent.ACTION) { event ->
                 event.consume()
-                openProject()
+                checkUpdate()
             }
         }
         return dialog
@@ -109,7 +109,7 @@ internal object AboutDialog {
         val authenticityCard = card(pack, "Подлинность и загрузка",
             wrap("G134Office — независимый проект, вдохновлённый офисными редакторами, включая OpenOffice. " +
                 "Проект не связан с Apache Software Foundation."),
-            wrap("В версии 1.0.1 нет цифровой подписи Windows (Authenticode). Поэтому Windows может показать «Неизвестный издатель» или заблокировать запуск."),
+            wrap("Неподписанные сборки могут получить предупреждение Windows «Неизвестный издатель». Не отключайте защиту Windows."),
             wrap("Скачивайте программу со страницы проекта на GitHub. Сверяйте SHA-256, только если контрольная сумма опубликована вместе с выпуском."),
             wrap("Подпись установщика сама по себе не подтверждает подписи EXE и библиотек внутри приложения."),
             wrap("Исходный код G134Office распространяется по MIT License. Проект вдохновлён Apache OpenOffice, но не является его форком и не связан с Apache Software Foundation.")
@@ -135,7 +135,7 @@ internal object AboutDialog {
         }
         return VBox(18.0, hero, details, VBox(6.0,
             heading("Обновления"),
-            wrap("Нажмите «Обновить», чтобы открыть GitHub в браузере и скачать новую версию. " +
+            wrap("Нажмите «Обновить», чтобы проверить стабильный выпуск и скачать установщик с проверкой SHA-256. " +
                 "Установка выполняется вручную."),
             github
         )).apply {

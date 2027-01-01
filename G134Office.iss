@@ -1,8 +1,11 @@
 ﻿#define MyAppName "G134Office"
-#define MyAppVersion "1.0.1"
 #define MyAppPublisher "Анатолий Новиков"
 #define MyAppExeName "G134Office.exe"
 #define ProjectDir SourcePath
+#define VersionHandle FileOpen(ProjectDir + "\version.txt")
+#define MyAppVersion FileRead(VersionHandle)
+#call FileClose(VersionHandle)
+#define UpdaterExe ProjectDir + "\build\installer-input\G134OfficeUpdater.exe"
 #define SourceDir ProjectDir + "\build\package\G134Office"
 #define IconFile ProjectDir + "\g134.ico"
 #define LiteExe ProjectDir + "\cpp\build\Release\G134OfficeLite.exe"
@@ -19,7 +22,12 @@ LicenseFile={#ProjectDir}\build\installer-input\license.txt
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 OutputDir={#ProjectDir}\build\installer
+#ifdef LiteOnly
+OutputBaseFilename=G134Office-Lite-Setup-{#MyAppVersion}
+AppVerName=G134Office Lite {#MyAppVersion}
+#else
 OutputBaseFilename=G134Office-Setup-{#MyAppVersion}
+#endif
 Compression=lzma2
 SolidCompression=yes
 PrivilegesRequired=admin
@@ -96,15 +104,20 @@ english.Downgrade=A newer version of G134Office is installed. Use it or run a ne
 english.FolderChange=To move an existing installation, uninstall the old edition first. To update, select its existing folder:
 
 [Types]
+#ifndef LiteOnly
 Name: "full"; Description: "{cm:TypeFull}"
+#endif
 Name: "lite"; Description: "{cm:TypeLite}"
 
 [Components]
+#ifndef LiteOnly
 Name: "full"; Description: "{cm:ComponentFull}"; Types: full; Flags: exclusive
+#endif
 Name: "lite"; Description: "{cm:ComponentLite}"; Types: lite; Flags: exclusive
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopIconTask}"; GroupDescription: "{cm:ExtraTasksGroup}"; Flags: unchecked
+#ifndef LiteOnly
 Name: "formats"; Description: "{cm:FormatsTask}"; GroupDescription: "{cm:FormatsGroup}"; Components: full
 Name: "formats\wordopenxml"; Description: "{cm:FormatWordOpenXml}"; Components: full
 Name: "formats\wordlegacy"; Description: "{cm:FormatWordLegacy}"; Components: full
@@ -114,22 +127,29 @@ Name: "formats\web"; Description: "{cm:FormatWeb}"; Components: full
 Name: "formats\pdf"; Description: "{cm:FormatPdf}"; Components: full
 Name: "formats\text"; Description: "{cm:FormatText}"; Components: full
 Name: "formats\books"; Description: "{cm:FormatBooks}"; Components: full
+#endif
 
 [Files]
 ; Keep small common and Lite files separate from the large application image.
 Source: "{#IconFile}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ProjectDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ProjectDir}\NOTICE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#UpdaterExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#LiteExe}"; DestDir: "{app}"; DestName: "G134OfficeLite.exe"; Components: lite; Flags: ignoreversion solidbreak
+#ifndef LiteOnly
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Components: full; Flags: ignoreversion recursesubdirs createallsubdirs solidbreak
+#endif
 
 [Icons]
+#ifndef LiteOnly
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Components: full
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Components: full; Tasks: desktopicon
+#endif
 Name: "{autoprograms}\G134Office Lite"; Filename: "{app}\G134OfficeLite.exe"; WorkingDir: "{app}"; IconFilename: "{app}\G134OfficeLite.exe"; Components: lite
 Name: "{autodesktop}\G134Office Lite"; Filename: "{app}\G134OfficeLite.exe"; WorkingDir: "{app}"; IconFilename: "{app}\G134OfficeLite.exe"; Components: lite; Tasks: desktopicon
 
 [Registry]
+#ifndef LiteOnly
 ; Register as an Open with option. Never write the unnamed value of an extension
 ; or Windows UserChoice: those may belong to another application.
 Root: HKA; Components: full; Tasks: formats\wordopenxml; Subkey: "Software\Classes\.docx\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Flags: uninsdeletevalue
@@ -154,13 +174,25 @@ Root: HKA; Components: full; Subkey: "Software\Classes\G134Office.Document"; Val
 Root: HKA; Components: full; Subkey: "Software\Classes\G134Office.Document\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"
 Root: HKA; Components: full; Subkey: "Software\Classes\G134Office.Document\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
 
+#endif
 [Run]
+#ifndef LiteOnly
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchFull}"; WorkingDir: "{app}"; Components: full; Flags: nowait postinstall skipifsilent runasoriginaluser
+#endif
 Filename: "{app}\G134OfficeLite.exe"; Description: "{cm:LaunchLite}"; WorkingDir: "{app}"; Components: lite; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [Code]
 const
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{A3C8E1B0-7D14-4F2A-9C61-G134OFFICE0001}_is1';
+
+function IsFullSelected: Boolean;
+begin
+#ifdef LiteOnly
+  Result := False;
+#else
+  Result := WizardIsComponentSelected('full');
+#endif
+end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
@@ -191,7 +223,7 @@ begin
     Do not recursively delete any existing folders or user documents. }
   if (HasFull and HasLite) or
      (HasFull and WizardIsComponentSelected('lite')) or
-     (HasLite and WizardIsComponentSelected('full')) then
+     (HasLite and IsFullSelected) then
     Result := CustomMessage('EditionChange')
   else if CompareText(AddBackslash(ExistingDir), AddBackslash(ExpandConstant('{app}'))) <> 0 then
     Result := CustomMessage('FolderChange') + #13#10 + ExistingDir;
@@ -201,7 +233,7 @@ procedure RemoveUnselectedAssociation(const Extension, Task: String);
 var
   Key: String;
 begin
-  if WizardIsComponentSelected('full') and WizardIsTaskSelected(Task) then
+  if IsFullSelected and WizardIsTaskSelected(Task) then
     Exit;
   Key := 'Software\Classes\' + Extension + '\OpenWithProgids';
   if RegValueExists(HKLM64, Key, 'G134Office.Document') then
@@ -237,7 +269,7 @@ begin
   { Do not leave an old desktop shortcut when the optional task is deselected. }
   if not WizardIsTaskSelected('desktopicon') then
   begin
-    if WizardIsComponentSelected('full') then
+    if IsFullSelected then
       DeleteFile(ExpandConstant('{autodesktop}\{#MyAppName}.lnk'))
     else
       DeleteFile(ExpandConstant('{autodesktop}\G134Office Lite.lnk'));

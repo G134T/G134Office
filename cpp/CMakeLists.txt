@@ -46,6 +46,8 @@ else()
     add_executable(lite_tests tests/textutil_test.cpp)
     target_link_libraries(lite_tests PRIVATE lite_text)
     if(MSVC)
+        # Lite must run without a separate Visual C++ redistributable.
+        set_property(TARGET lite_text G134OfficeLite lite_tests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
         target_compile_options(lite_tests PRIVATE /utf-8 /W4 /permissive-)
     endif()
 endif()

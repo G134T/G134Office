@@ -13,10 +13,12 @@ if not exist "%ISS%" (
   echo Install Inno Setup 6 or 7, or set INNO_SETUP_HOME.
   exit /b 1
 )
+if /i "%~1"=="lite" goto buildlite
 if not exist "build\package\G134Office\G134Office.exe" (
   echo Run build-release.cmd first to create the app-image.
   exit /b 1
 )
+:buildlite
 echo Building G134Office Lite
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0cpp\build-lite.ps1"
 if errorlevel 1 (
@@ -34,11 +36,25 @@ if errorlevel 1 (
   echo Failed to prepare license file.
   exit /b 1
 )
+echo Building and testing updater
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\build-updater.ps1"
+if errorlevel 1 (
+  echo Updater build or tests failed.
+  exit /b 1
+)
 echo Using %ISS%
+if /i "%~1"=="lite" goto compilelite
 "%ISS%" "G134Office.iss"
 if errorlevel 1 (
   echo Inno Setup failed
   exit /b 1
 )
 echo OK build\installer\G134Office-Setup-*.exe
+:compilelite
+"%ISS%" /DLiteOnly=1 "G134Office.iss"
+if errorlevel 1 (
+  echo Lite installer compilation failed.
+  exit /b 1
+)
+echo OK build\installer\G134Office-Lite-Setup-*.exe
 exit /b 0
