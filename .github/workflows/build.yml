@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+  pull_request:
+    paths:
+      - 'G134Office.iss'
+      - 'build-installer.cmd'
+      - 'scripts/test-installer.ps1'
+      - '.github/workflows/build.yml'
   workflow_dispatch:
 
 permissions:
@@ -85,6 +91,22 @@ jobs:
       - name: Build installer
         shell: cmd
         run: .\build-installer.cmd
+
+      - name: Smoke-test Windows installer
+        timeout-minutes: 15
+        shell: powershell
+        run: |
+          $setups = @(Get-ChildItem -LiteralPath build/installer -Filter 'G134Office-Setup-*.exe' -File)
+          if ($setups.Count -ne 1) { throw "Expected one installer, found $($setups.Count)." }
+          .\scripts\test-installer.ps1 -Installer $setups[0].FullName
+
+      - name: Upload installer test logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer-smoke-logs
+          path: ${{ runner.temp }}/G134Office installer smoke/logs
+          if-no-files-found: ignore
 
       - name: Upload unsigned installer
         id: upload-unsigned
