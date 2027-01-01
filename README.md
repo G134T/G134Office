@@ -103,3 +103,8 @@ https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/code-si
 
 Код приложения не отключает защиту Windows и не добавляет исключений.
 Сайт Фикбука начинает загружаться только при открытии режима ФФ.
+
+
+## Шина ИИ для разработки
+
+[AI Bus](docs/AI_BUS.md) — локальная координация задач Codex, Grok, Claude Code и Gemini CLI: очередь, области работы, статусы, сообщения и передача задач.
