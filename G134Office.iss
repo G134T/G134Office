@@ -1,8 +1,11 @@
-#define MyAppName "G134Office"
-#define MyAppVersion "1.0.1"
+﻿#define MyAppName "G134Office"
 #define MyAppPublisher "Анатолий Новиков"
 #define MyAppExeName "G134Office.exe"
 #define ProjectDir SourcePath
+#define VersionHandle FileOpen(ProjectDir + "\version.txt")
+#define MyAppVersion FileRead(VersionHandle)
+#call FileClose(VersionHandle)
+#define UpdaterExe ProjectDir + "\build\installer-input\G134OfficeUpdater.exe"
 #define SourceDir ProjectDir + "\build\package\G134Office"
 #define IconFile ProjectDir + "\g134.ico"
 #define LiteExe ProjectDir + "\cpp\build\Release\G134OfficeLite.exe"
@@ -12,10 +15,19 @@ AppId={{A3C8E1B0-7D14-4F2A-9C61-G134OFFICE0001}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
+AppPublisherURL=https://github.com/G134T/G134Office
+AppSupportURL=https://github.com/G134T/G134Office/issues
+AppUpdatesURL=https://github.com/G134T/G134Office/releases
+LicenseFile={#ProjectDir}\build\installer-input\license.txt
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 OutputDir={#ProjectDir}\build\installer
+#ifdef LiteOnly
+OutputBaseFilename=G134Office-Lite-Setup-{#MyAppVersion}
+AppVerName=G134Office Lite {#MyAppVersion}
+#else
 OutputBaseFilename=G134Office-Setup-{#MyAppVersion}
+#endif
 Compression=lzma2
 SolidCompression=yes
 PrivilegesRequired=admin
@@ -32,6 +44,14 @@ CloseApplications=yes
 ChangesAssociations=yes
 RestartApplications=no
 WizardStyle=modern dynamic
+WizardSizePercent=125,125
+DisableWelcomePage=no
+SetupLogging=yes
+UninstallLogging=yes
+SetupMutex=G134Office.Setup,Global\G134Office.Setup
+UsePreviousAppDir=yes
+UsePreviousSetupType=yes
+UsePreviousTasks=yes
 ShowLanguageDialog=yes
 DisableProgramGroupPage=yes
 
@@ -42,9 +62,6 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [CustomMessages]
 russian.ExtraTasksGroup=Дополнительно:
 russian.DesktopIconTask=Ярлык на рабочем столе
-russian.FormatPageTitle=Форматы файлов
-russian.FormatPageDescription=Выберите форматы, которые установщик зарегистрирует для G134Office. Windows может отдельно предложить выбрать приложение по умолчанию в параметрах.
-russian.SelectAllFormats=Выбрать все поддерживаемые форматы
 russian.FormatWordOpenXml=Word: .docx, .docm, .dotx
 russian.FormatWordLegacy=Word 97–2003: .doc, .dot
 russian.FormatOpenDocument=OpenDocument: .odt, .ott
@@ -55,9 +72,6 @@ russian.FormatText=Текст: .txt, .md, .csv, .xml, .json
 russian.FormatBooks=Книги: .fb2, .epub
 english.ExtraTasksGroup=Additional options:
 english.DesktopIconTask=Create a desktop shortcut
-english.FormatPageTitle=File formats
-english.FormatPageDescription=Choose the formats to register for G134Office. Windows may ask you to choose a default app separately in Settings.
-english.SelectAllFormats=Select all supported formats
 english.FormatWordOpenXml=Word: .docx, .docm, .dotx
 english.FormatWordLegacy=Word 97–2003: .doc, .dot
 english.FormatOpenDocument=OpenDocument: .odt, .ott
@@ -66,18 +80,6 @@ english.FormatWeb=Web pages: .html, .htm
 english.FormatPdf=PDF: .pdf
 english.FormatText=Text: .txt, .md, .csv, .xml, .json
 english.FormatBooks=Books: .fb2, .epub
-russian.LicensePageTitle=Лицензия G134Office
-russian.LicensePageDescription=Прокрутите текст лицензии и примите условия, чтобы продолжить установку.
-russian.LicenseAccept=Я ознакомился и принимаю MIT License для G134Office
-russian.LicenseIntro=Ниже приведён полный текст MIT License, по которой распространяется исходный код G134Office. У сторонних библиотек собственные лицензии; происхождение проекта описано в NOTICE.
-russian.ThemeLight=Светлая
-russian.ThemeDark=Тёмная
-english.LicensePageTitle=G134Office license
-english.LicensePageDescription=Scroll through the license text and accept it to continue.
-english.LicenseAccept=I have read and accept the MIT License for G134Office
-english.LicenseIntro=The complete MIT License text follows. It applies to G134Office original source code. Third-party libraries retain their own licenses; the project origin is described in NOTICE.
-english.ThemeLight=Light
-english.ThemeDark=Dark
 russian.TypeFull=Полная версия
 russian.TypeLite=Облегчённая версия
 russian.ComponentFull=G134Office — документы, PDF и страницы
@@ -90,391 +92,191 @@ english.ComponentFull=G134Office — documents, PDF, and pages
 english.ComponentLite=G134Office Lite — plain text, one exe, no Java
 english.LaunchFull=Launch G134Office
 english.LaunchLite=Launch G134Office Lite
+russian.FormatsGroup=Ассоциации (приложения по умолчанию не меняются):
+russian.FormatsTask=Добавить в меню «Открыть с помощью»
+russian.EditionChange=Для смены полной и облегчённой версий сначала удалите установленную версию через «Установленные приложения». Документы и настройки при обычном удалении сохраняются.
+russian.Downgrade=Установлена более новая версия G134Office. Используйте её или более новый установщик. Установленная версия:
+russian.FolderChange=Для переноса установленной программы в другую папку сначала удалите прежнюю версию. Для обновления выберите прежнюю папку:
+english.FormatsGroup=File associations (keep current default apps):
+english.FormatsTask=Add to Open with
+english.EditionChange=To switch between Full and Lite, uninstall the installed edition in Installed apps first. Normal uninstall keeps your documents and settings.
+english.Downgrade=A newer version of G134Office is installed. Use it or run a newer installer. Installed version:
+english.FolderChange=To move an existing installation, uninstall the old edition first. To update, select its existing folder:
 
 [Types]
+#ifndef LiteOnly
 Name: "full"; Description: "{cm:TypeFull}"
+#endif
 Name: "lite"; Description: "{cm:TypeLite}"
 
 [Components]
+#ifndef LiteOnly
 Name: "full"; Description: "{cm:ComponentFull}"; Types: full; Flags: exclusive
+#endif
 Name: "lite"; Description: "{cm:ComponentLite}"; Types: lite; Flags: exclusive
 
 [Tasks]
-Name: "desktopicon"; Description: "{cm:DesktopIconTask}"; GroupDescription: "{cm:ExtraTasksGroup}"
+Name: "desktopicon"; Description: "{cm:DesktopIconTask}"; GroupDescription: "{cm:ExtraTasksGroup}"; Flags: unchecked
+#ifndef LiteOnly
+Name: "formats"; Description: "{cm:FormatsTask}"; GroupDescription: "{cm:FormatsGroup}"; Components: full
+Name: "formats\wordopenxml"; Description: "{cm:FormatWordOpenXml}"; Components: full
+Name: "formats\wordlegacy"; Description: "{cm:FormatWordLegacy}"; Components: full
+Name: "formats\opendocument"; Description: "{cm:FormatOpenDocument}"; Components: full
+Name: "formats\richtext"; Description: "{cm:FormatRichText}"; Components: full
+Name: "formats\web"; Description: "{cm:FormatWeb}"; Components: full
+Name: "formats\pdf"; Description: "{cm:FormatPdf}"; Components: full
+Name: "formats\text"; Description: "{cm:FormatText}"; Components: full
+Name: "formats\books"; Description: "{cm:FormatBooks}"; Components: full
+#endif
 
 [Files]
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Components: full; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#LiteExe}"; DestDir: "{app}"; DestName: "G134OfficeLite.exe"; Components: lite; Flags: ignoreversion
+; Keep small common and Lite files separate from the large application image.
 Source: "{#IconFile}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ProjectDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ProjectDir}\NOTICE"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#ProjectDir}\LICENSE"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#UpdaterExe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#LiteExe}"; DestDir: "{app}"; DestName: "G134OfficeLite.exe"; Components: lite; Flags: ignoreversion solidbreak
+#ifndef LiteOnly
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Components: full; Flags: ignoreversion recursesubdirs createallsubdirs solidbreak
+#endif
 
 [Icons]
+#ifndef LiteOnly
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Components: full
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Components: full; Tasks: desktopicon
+#endif
 Name: "{autoprograms}\G134Office Lite"; Filename: "{app}\G134OfficeLite.exe"; WorkingDir: "{app}"; IconFilename: "{app}\G134OfficeLite.exe"; Components: lite
 Name: "{autodesktop}\G134Office Lite"; Filename: "{app}\G134OfficeLite.exe"; WorkingDir: "{app}"; IconFilename: "{app}\G134OfficeLite.exe"; Components: lite; Tasks: desktopicon
 
 [Registry]
-Root: HKA; Components: full; Subkey: "Software\Classes\.docx"; ValueType: string; ValueName: ""; ValueData: "G134Office.Document"; Check: IsFormatSelected('.docx'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.docm"; ValueType: string; ValueName: ""; ValueData: "G134Office.Document"; Check: IsFormatSelected('.docm'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.dotx"; ValueType: string; ValueName: ""; ValueData: "G134Office.Document"; Check: IsFormatSelected('.dotx'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.doc"; ValueType: string; ValueName: ""; ValueData: "G134Office.Document"; Check: IsFormatSelected('.doc'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.dot"; ValueType: string; ValueName: ""; ValueData: "G134Office.Document"; Check: IsFormatSelected('.dot'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.odt"; ValueType: string; ValueName: ""; ValueData: "G134Office.Document"; Check: IsFormatSelected('.odt'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.ott"; ValueType: string; ValueName: ""; ValueData: "G134Office.Document"; Check: IsFormatSelected('.ott'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.rtf"; ValueType: string; ValueName: ""; ValueData: "G134Office.Document"; Check: IsFormatSelected('.rtf'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.html"; ValueType: string; ValueName: ""; ValueData: "G134Office.Document"; Check: IsFormatSelected('.html'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.htm"; ValueType: string; ValueName: ""; ValueData: "G134Office.Document"; Check: IsFormatSelected('.htm'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.pdf"; ValueType: string; ValueName: ""; ValueData: "G134Office.Document"; Check: IsFormatSelected('.pdf'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.txt"; ValueType: string; ValueName: ""; ValueData: "G134Office.Document"; Check: IsFormatSelected('.txt'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.md"; ValueType: string; ValueName: ""; ValueData: "G134Office.Document"; Check: IsFormatSelected('.md'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.csv"; ValueType: string; ValueName: ""; ValueData: "G134Office.Document"; Check: IsFormatSelected('.csv'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.xml"; ValueType: string; ValueName: ""; ValueData: "G134Office.Document"; Check: IsFormatSelected('.xml'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.json"; ValueType: string; ValueName: ""; ValueData: "G134Office.Document"; Check: IsFormatSelected('.json'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.fb2"; ValueType: string; ValueName: ""; ValueData: "G134Office.Document"; Check: IsFormatSelected('.fb2'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.epub"; ValueType: string; ValueName: ""; ValueData: "G134Office.Document"; Check: IsFormatSelected('.epub'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.docx\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Check: IsFormatSelected('.docx'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.docm\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Check: IsFormatSelected('.docm'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.dotx\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Check: IsFormatSelected('.dotx'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.doc\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Check: IsFormatSelected('.doc'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.dot\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Check: IsFormatSelected('.dot'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.odt\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Check: IsFormatSelected('.odt'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.ott\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Check: IsFormatSelected('.ott'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.rtf\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Check: IsFormatSelected('.rtf'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.html\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Check: IsFormatSelected('.html'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.htm\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Check: IsFormatSelected('.htm'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.pdf\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Check: IsFormatSelected('.pdf'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.txt\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Check: IsFormatSelected('.txt'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.md\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Check: IsFormatSelected('.md'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.csv\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Check: IsFormatSelected('.csv'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.xml\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Check: IsFormatSelected('.xml'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.json\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Check: IsFormatSelected('.json'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.fb2\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Check: IsFormatSelected('.fb2'); Flags: uninsdeletevalue
-Root: HKA; Components: full; Subkey: "Software\Classes\.epub\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Check: IsFormatSelected('.epub'); Flags: uninsdeletevalue
+#ifndef LiteOnly
+; Register as an Open with option. Never write the unnamed value of an extension
+; or Windows UserChoice: those may belong to another application.
+Root: HKA; Components: full; Tasks: formats\wordopenxml; Subkey: "Software\Classes\.docx\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Components: full; Tasks: formats\wordopenxml; Subkey: "Software\Classes\.docm\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Components: full; Tasks: formats\wordopenxml; Subkey: "Software\Classes\.dotx\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Components: full; Tasks: formats\wordlegacy; Subkey: "Software\Classes\.doc\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Components: full; Tasks: formats\wordlegacy; Subkey: "Software\Classes\.dot\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Components: full; Tasks: formats\opendocument; Subkey: "Software\Classes\.odt\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Components: full; Tasks: formats\opendocument; Subkey: "Software\Classes\.ott\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Components: full; Tasks: formats\richtext; Subkey: "Software\Classes\.rtf\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Components: full; Tasks: formats\web; Subkey: "Software\Classes\.html\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Components: full; Tasks: formats\web; Subkey: "Software\Classes\.htm\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Components: full; Tasks: formats\pdf; Subkey: "Software\Classes\.pdf\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Components: full; Tasks: formats\text; Subkey: "Software\Classes\.txt\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Components: full; Tasks: formats\text; Subkey: "Software\Classes\.md\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Components: full; Tasks: formats\text; Subkey: "Software\Classes\.csv\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Components: full; Tasks: formats\text; Subkey: "Software\Classes\.xml\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Components: full; Tasks: formats\text; Subkey: "Software\Classes\.json\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Components: full; Tasks: formats\books; Subkey: "Software\Classes\.fb2\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Components: full; Tasks: formats\books; Subkey: "Software\Classes\.epub\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Components: full; Subkey: "Software\Classes\G134Office.Document"; ValueType: string; ValueName: ""; ValueData: "G134Office Document"; Flags: uninsdeletekey
 Root: HKA; Components: full; Subkey: "Software\Classes\G134Office.Document\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"
 Root: HKA; Components: full; Subkey: "Software\Classes\G134Office.Document\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
 
+#endif
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchFull}"; WorkingDir: "{app}"; Components: full; Flags: nowait postinstall skipifsilent
-Filename: "{app}\G134OfficeLite.exe"; Description: "{cm:LaunchLite}"; WorkingDir: "{app}"; Components: lite; Flags: nowait postinstall skipifsilent
+#ifndef LiteOnly
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchFull}"; WorkingDir: "{app}"; Components: full; Flags: nowait postinstall skipifsilent runasoriginaluser
+#endif
+Filename: "{app}\G134OfficeLite.exe"; Description: "{cm:LaunchLite}"; WorkingDir: "{app}"; Components: lite; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [Code]
-var
-  LicensePage: TWizardPage;
-  LicenseMemo: TNewMemo;
-  LicenseAccepted: TNewCheckBox;
-  FormatPage: TWizardPage;
-  SelectAllFormats: TNewCheckBox;
-  WordOpenXmlFormats: TNewCheckBox;
-  WordLegacyFormats: TNewCheckBox;
-  OpenDocumentFormats: TNewCheckBox;
-  RichTextFormat: TNewCheckBox;
-  WebFormats: TNewCheckBox;
-  PdfFormat: TNewCheckBox;
-  TextFormats: TNewCheckBox;
-  BookFormats: TNewCheckBox;
-  LightThemeButton: TNewButton;
-  DarkThemeButton: TNewButton;
-  InstallerUsesDarkTheme: Boolean;
+const
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{A3C8E1B0-7D14-4F2A-9C61-G134OFFICE0001}_is1';
 
-procedure FormatSelectionChanged(Sender: TObject); forward;
-procedure ApplyInstallerTheme(const UseDark: Boolean); forward;
-procedure LicenseAcceptedClick(Sender: TObject); forward;
-function LicensePageNext(Sender: TWizardPage): Boolean; forward;
-
-procedure ApplyControlTheme(Control: TControl; const UseDark: Boolean);
-var
-  Index: Integer;
-  BackgroundColor: TColor;
-  ForegroundColor: TColor;
-  EditColor: TColor;
+function IsFullSelected: Boolean;
 begin
-  if UseDark then
-  begin
-    BackgroundColor := StrToColor('#20242B');
-    ForegroundColor := StrToColor('#F0F2F5');
-    EditColor := StrToColor('#171A20');
-  end
-  else
-  begin
-    BackgroundColor := StrToColor('#F4F6F8');
-    ForegroundColor := StrToColor('#20242B');
-    EditColor := StrToColor('#FFFFFF');
-  end;
-
-  Control.StyleElements := [];
-  if Control is TNewNotebookPage then
-    TNewNotebookPage(Control).Color := BackgroundColor
-  else if Control is TPanel then
-    TPanel(Control).Color := BackgroundColor;
-
-  if Control is TNewStaticText then
-  begin
-    TNewStaticText(Control).Color := BackgroundColor;
-    TNewStaticText(Control).Font.Color := ForegroundColor;
-  end
-  else if Control is TNewButton then
-    TNewButton(Control).Font.Color := ForegroundColor
-  else if Control is TNewCheckBox then
-  begin
-    TNewCheckBox(Control).Color := BackgroundColor;
-    TNewCheckBox(Control).Font.Color := ForegroundColor;
-  end
-  else if Control is TNewRadioButton then
-  begin
-    TNewRadioButton(Control).Color := BackgroundColor;
-    TNewRadioButton(Control).Font.Color := ForegroundColor;
-  end
-  else if Control is TNewMemo then
-  begin
-    TNewMemo(Control).Color := EditColor;
-    TNewMemo(Control).Font.Color := ForegroundColor;
-  end
-  else if Control is TNewComboBox then
-  begin
-    TNewComboBox(Control).Color := EditColor;
-    TNewComboBox(Control).Font.Color := ForegroundColor;
-  end
-  else if Control is TNewListBox then
-  begin
-    TNewListBox(Control).Color := EditColor;
-    TNewListBox(Control).Font.Color := ForegroundColor;
-  end
-  else if Control is TNewEdit then
-  begin
-    TNewEdit(Control).Color := EditColor;
-    TNewEdit(Control).Font.Color := ForegroundColor;
-  end
-  else if Control is TPasswordEdit then
-  begin
-    TPasswordEdit(Control).Color := EditColor;
-    TPasswordEdit(Control).Font.Color := ForegroundColor;
-  end
-  else if Control is TNewLinkLabel then
-    TNewLinkLabel(Control).Font.Color := ForegroundColor;
-
-  if Control is TWinControl then
-    for Index := 0 to TWinControl(Control).ControlCount - 1 do
-      ApplyControlTheme(TWinControl(Control).Controls[Index], UseDark);
-end;
-
-procedure ApplyInstallerTheme(const UseDark: Boolean);
-begin
-  InstallerUsesDarkTheme := UseDark;
-  if UseDark then
-    WizardForm.Color := StrToColor('#20242B')
-  else
-    WizardForm.Color := StrToColor('#F4F6F8');
-  ApplyControlTheme(WizardForm, UseDark);
-  LightThemeButton.Font.Style := [fsBold];
-  DarkThemeButton.Font.Style := [fsBold];
-  LightThemeButton.Enabled := UseDark;
-  DarkThemeButton.Enabled := not UseDark;
-  WizardForm.Refresh;
-end;
-
-procedure LightThemeButtonClick(Sender: TObject);
-begin
-  ApplyInstallerTheme(False);
-end;
-
-procedure DarkThemeButtonClick(Sender: TObject);
-begin
-  ApplyInstallerTheme(True);
-end;
-
-procedure LicenseAcceptedClick(Sender: TObject);
-begin
-  WizardForm.NextButton.Enabled := LicenseAccepted.Checked;
-end;
-
-procedure LicensePageActivate(Sender: TWizardPage);
-begin
-  WizardForm.NextButton.Enabled := LicenseAccepted.Checked;
-end;
-
-function LicensePageNext(Sender: TWizardPage): Boolean;
-begin
-  Result := LicenseAccepted.Checked;
-end;
-
-function AddFormatCheck(const Caption: String; Top: Integer): TNewCheckBox;
-begin
-  Result := TNewCheckBox.Create(WizardForm);
-  Result.Parent := FormatPage.Surface;
-  Result.Left := ScaleX(12);
-  Result.Top := ScaleY(Top);
-  Result.Width := ScaleX(440);
-  Result.Height := ScaleY(22);
-  Result.Caption := Caption;
-  Result.Checked := True;
-  Result.OnClick := @FormatSelectionChanged;
-end;
-
-procedure UpdateSelectAllState;
-var
-  CheckedCount: Integer;
-begin
-  CheckedCount := 0;
-  if WordOpenXmlFormats.Checked then CheckedCount := CheckedCount + 1;
-  if WordLegacyFormats.Checked then CheckedCount := CheckedCount + 1;
-  if OpenDocumentFormats.Checked then CheckedCount := CheckedCount + 1;
-  if RichTextFormat.Checked then CheckedCount := CheckedCount + 1;
-  if WebFormats.Checked then CheckedCount := CheckedCount + 1;
-  if PdfFormat.Checked then CheckedCount := CheckedCount + 1;
-  if TextFormats.Checked then CheckedCount := CheckedCount + 1;
-  if BookFormats.Checked then CheckedCount := CheckedCount + 1;
-
-  if CheckedCount = 8 then
-    SelectAllFormats.State := cbChecked
-  else if CheckedCount = 0 then
-    SelectAllFormats.State := cbUnchecked
-  else
-    SelectAllFormats.State := cbGrayed;
-end;
-
-procedure FormatSelectionChanged(Sender: TObject);
-begin
-  if Sender = SelectAllFormats then
-  begin
-    WordOpenXmlFormats.Checked := SelectAllFormats.Checked;
-    WordLegacyFormats.Checked := SelectAllFormats.Checked;
-    OpenDocumentFormats.Checked := SelectAllFormats.Checked;
-    RichTextFormat.Checked := SelectAllFormats.Checked;
-    WebFormats.Checked := SelectAllFormats.Checked;
-    PdfFormat.Checked := SelectAllFormats.Checked;
-    TextFormats.Checked := SelectAllFormats.Checked;
-    BookFormats.Checked := SelectAllFormats.Checked;
-  end;
-  UpdateSelectAllState;
-end;
-
-procedure InitializeWizard;
-var
-  LicenseText: AnsiString;
-begin
-  ExtractTemporaryFile('LICENSE');
-  if not LoadStringFromFile(ExpandConstant('{tmp}\LICENSE'), LicenseText) then
-    RaiseException('Could not load the G134Office license text.');
-
-  LicensePage := CreateCustomPage(wpWelcome,
-    CustomMessage('LicensePageTitle'), CustomMessage('LicensePageDescription'));
-  LicenseMemo := TNewMemo.Create(LicensePage);
-  LicenseMemo.Parent := LicensePage.Surface;
-  LicenseMemo.Left := 0;
-  LicenseMemo.Top := 0;
-  LicenseMemo.Width := LicensePage.SurfaceWidth;
-  LicenseMemo.Height := LicensePage.SurfaceHeight - ScaleY(42);
-  LicenseMemo.Anchors := [akLeft, akTop, akRight, akBottom];
-  LicenseMemo.ScrollBars := ssVertical;
-  LicenseMemo.WordWrap := True;
-  LicenseMemo.ReadOnly := True;
-  LicenseMemo.Text := CustomMessage('LicenseIntro') + #13#10#13#10 + LicenseText;
-
-  LicenseAccepted := TNewCheckBox.Create(LicensePage);
-  LicenseAccepted.Parent := LicensePage.Surface;
-  LicenseAccepted.Left := 0;
-  LicenseAccepted.Top := LicenseMemo.Top + LicenseMemo.Height + ScaleY(8);
-  LicenseAccepted.Width := LicensePage.SurfaceWidth;
-  LicenseAccepted.Height := ScaleY(28);
-  LicenseAccepted.Anchors := [akLeft, akRight, akBottom];
-  LicenseAccepted.Caption := CustomMessage('LicenseAccept');
-  LicenseAccepted.Checked := False;
-  LicenseAccepted.OnClick := @LicenseAcceptedClick;
-  LicensePage.OnActivate := @LicensePageActivate;
-  LicensePage.OnNextButtonClick := @LicensePageNext;
-
-  FormatPage := CreateCustomPage(wpSelectTasks, CustomMessage('FormatPageTitle'),
-    CustomMessage('FormatPageDescription'));
-
-  SelectAllFormats := TNewCheckBox.Create(WizardForm);
-  SelectAllFormats.Parent := FormatPage.Surface;
-  SelectAllFormats.Left := ScaleX(12);
-  SelectAllFormats.Top := ScaleY(8);
-  SelectAllFormats.Width := ScaleX(440);
-  SelectAllFormats.Height := ScaleY(24);
-  SelectAllFormats.Caption := CustomMessage('SelectAllFormats');
-  SelectAllFormats.Checked := True;
-  SelectAllFormats.AllowGrayed := True;
-  SelectAllFormats.OnClick := @FormatSelectionChanged;
-
-  WordOpenXmlFormats := AddFormatCheck(CustomMessage('FormatWordOpenXml'), 42);
-  WordLegacyFormats := AddFormatCheck(CustomMessage('FormatWordLegacy'), 68);
-  OpenDocumentFormats := AddFormatCheck(CustomMessage('FormatOpenDocument'), 94);
-  RichTextFormat := AddFormatCheck(CustomMessage('FormatRichText'), 120);
-  WebFormats := AddFormatCheck(CustomMessage('FormatWeb'), 146);
-  PdfFormat := AddFormatCheck(CustomMessage('FormatPdf'), 172);
-  TextFormats := AddFormatCheck(CustomMessage('FormatText'), 198);
-  BookFormats := AddFormatCheck(CustomMessage('FormatBooks'), 224);
-  UpdateSelectAllState;
-
-  LightThemeButton := TNewButton.Create(WizardForm);
-  LightThemeButton.Parent := WizardForm;
-  LightThemeButton.Caption := CustomMessage('ThemeLight');
-  LightThemeButton.Width := ScaleX(76);
-  LightThemeButton.Height := ScaleY(24);
-  LightThemeButton.Top := WizardForm.WizardSmallBitmapImage.Top;
-  LightThemeButton.Left := WizardForm.WizardSmallBitmapImage.Left - ScaleX(160);
-  LightThemeButton.OnClick := @LightThemeButtonClick;
-
-  DarkThemeButton := TNewButton.Create(WizardForm);
-  DarkThemeButton.Parent := WizardForm;
-  DarkThemeButton.Caption := CustomMessage('ThemeDark');
-  DarkThemeButton.Width := ScaleX(76);
-  DarkThemeButton.Height := ScaleY(24);
-  DarkThemeButton.Top := WizardForm.WizardSmallBitmapImage.Top;
-  DarkThemeButton.Left := WizardForm.WizardSmallBitmapImage.Left - ScaleX(80);
-  DarkThemeButton.OnClick := @DarkThemeButtonClick;
-
-  WizardForm.PageNameLabel.Width := LightThemeButton.Left - WizardForm.PageNameLabel.Left - ScaleX(8);
-  WizardForm.PageDescriptionLabel.Width := LightThemeButton.Left - WizardForm.PageDescriptionLabel.Left - ScaleX(8);
-  ApplyInstallerTheme(IsDarkInstallMode);
-end;
-
-function ShouldSkipPage(PageID: Integer): Boolean;
-begin
+#ifdef LiteOnly
   Result := False;
-  if (FormatPage <> nil) and (PageID = FormatPage.ID) and (not WizardIsComponentSelected('full')) then
-    Result := True;
+#else
+  Result := WizardIsComponentSelected('full');
+#endif
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ExistingDir, InstalledVersion: String;
+  OldVersion, SetupVersion: Int64;
+  HasFull, HasLite: Boolean;
+begin
+  Result := '';
+  if not RegQueryStringValue(HKLM64, UninstallKey, 'InstallLocation', ExistingDir) then
+    Exit;
+  if ExistingDir = '' then
+    Exit;
+  HasFull := FileExists(AddBackslash(ExistingDir) + '{#MyAppExeName}');
+  HasLite := FileExists(AddBackslash(ExistingDir) + 'G134OfficeLite.exe');
+  if not (HasFull or HasLite) then
+    Exit;
+
+  if RegQueryStringValue(HKLM64, UninstallKey, 'DisplayVersion', InstalledVersion) and
+     StrToVersion(InstalledVersion, OldVersion) and
+     StrToVersion('{#MyAppVersion}', SetupVersion) then
+    if ComparePackedVersion(OldVersion, SetupVersion) > 0 then
+    begin
+      Result := CustomMessage('Downgrade') + ' ' + InstalledVersion;
+      Exit;
+    end;
+
+  { Refuse a mixed installation or a different edition in the same folder.
+    Do not recursively delete any existing folders or user documents. }
+  if (HasFull and HasLite) or
+     (HasFull and WizardIsComponentSelected('lite')) or
+     (HasLite and IsFullSelected) then
+    Result := CustomMessage('EditionChange')
+  else if CompareText(AddBackslash(ExistingDir), AddBackslash(ExpandConstant('{app}'))) <> 0 then
+    Result := CustomMessage('FolderChange') + #13#10 + ExistingDir;
+end;
+
+procedure RemoveUnselectedAssociation(const Extension, Task: String);
+var
+  Key: String;
+begin
+  if IsFullSelected and WizardIsTaskSelected(Task) then
+    Exit;
+  Key := 'Software\Classes\' + Extension + '\OpenWithProgids';
+  if RegValueExists(HKLM64, Key, 'G134Office.Document') then
+    if not RegDeleteValue(HKLM64, Key, 'G134Office.Document') then
+      Log('Could not remove G134Office OpenWith entry for ' + Extension);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep <> ssPostInstall then
     Exit;
-  if WizardIsComponentSelected('lite') then
-    RegWriteStringValue(HKLM,
-      'Software\Microsoft\Windows\CurrentVersion\Uninstall\{A3C8E1B0-7D14-4F2A-9C61-G134OFFICE0001}_is1',
-      'DisplayName', 'G134Office Lite');
-end;
 
-function IsFormatSelected(const Extension: String): Boolean;
-begin
-  if not WizardIsComponentSelected('full') then
+  { Only clean our own named OpenWith registration when a format is deselected. }
+  RemoveUnselectedAssociation('.docx', 'formats\wordopenxml');
+  RemoveUnselectedAssociation('.docm', 'formats\wordopenxml');
+  RemoveUnselectedAssociation('.dotx', 'formats\wordopenxml');
+  RemoveUnselectedAssociation('.doc', 'formats\wordlegacy');
+  RemoveUnselectedAssociation('.dot', 'formats\wordlegacy');
+  RemoveUnselectedAssociation('.odt', 'formats\opendocument');
+  RemoveUnselectedAssociation('.ott', 'formats\opendocument');
+  RemoveUnselectedAssociation('.rtf', 'formats\richtext');
+  RemoveUnselectedAssociation('.html', 'formats\web');
+  RemoveUnselectedAssociation('.htm', 'formats\web');
+  RemoveUnselectedAssociation('.pdf', 'formats\pdf');
+  RemoveUnselectedAssociation('.txt', 'formats\text');
+  RemoveUnselectedAssociation('.md', 'formats\text');
+  RemoveUnselectedAssociation('.csv', 'formats\text');
+  RemoveUnselectedAssociation('.xml', 'formats\text');
+  RemoveUnselectedAssociation('.json', 'formats\text');
+  RemoveUnselectedAssociation('.fb2', 'formats\books');
+  RemoveUnselectedAssociation('.epub', 'formats\books');
+
+  { Do not leave an old desktop shortcut when the optional task is deselected. }
+  if not WizardIsTaskSelected('desktopicon') then
   begin
-    Result := False;
-    Exit;
+    if IsFullSelected then
+      DeleteFile(ExpandConstant('{autodesktop}\{#MyAppName}.lnk'))
+    else
+      DeleteFile(ExpandConstant('{autodesktop}\G134Office Lite.lnk'));
   end;
-  if (Extension = '.docx') or (Extension = '.docm') or (Extension = '.dotx') then
-    Result := WordOpenXmlFormats.Checked
-  else if (Extension = '.doc') or (Extension = '.dot') then
-    Result := WordLegacyFormats.Checked
-  else if (Extension = '.odt') or (Extension = '.ott') then
-    Result := OpenDocumentFormats.Checked
-  else if Extension = '.rtf' then
-    Result := RichTextFormat.Checked
-  else if (Extension = '.html') or (Extension = '.htm') then
-    Result := WebFormats.Checked
-  else if Extension = '.pdf' then
-    Result := PdfFormat.Checked
-  else if (Extension = '.txt') or (Extension = '.md') or (Extension = '.csv') or
-          (Extension = '.xml') or (Extension = '.json') then
-    Result := TextFormats.Checked
-  else if (Extension = '.fb2') or (Extension = '.epub') then
-    Result := BookFormats.Checked
+
+  if WizardIsComponentSelected('lite') then
+    RegWriteStringValue(HKLM64, UninstallKey, 'DisplayName', 'G134Office Lite')
   else
-    Result := False;
+    RegWriteStringValue(HKLM64, UninstallKey, 'DisplayName', '{#MyAppName}');
 end;

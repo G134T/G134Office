@@ -4,6 +4,20 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+  pull_request:
+    paths:
+      - 'G134Office.iss'
+      - 'build-installer.cmd'
+      - 'build-release.cmd'
+      - 'build.gradle.kts'
+      - 'version.txt'
+      - 'installer/**'
+      - 'scripts/build-updater.ps1'
+      - 'scripts/check-installer-ui.ps1'
+      - 'cpp/**'
+      - 'src/**'
+      - 'scripts/test-installer.ps1'
+      - '.github/workflows/build.yml'
   workflow_dispatch:
 
 permissions:
@@ -86,6 +100,24 @@ jobs:
         shell: cmd
         run: .\build-installer.cmd
 
+      - name: Smoke-test Windows installer
+        timeout-minutes: 15
+        shell: powershell
+        run: |
+          $setups = @(Get-ChildItem -LiteralPath build/installer -Filter 'G134Office-Setup-*.exe' -File)
+          if ($setups.Count -ne 1) { throw "Expected one installer, found $($setups.Count)." }
+          $lite = @(Get-ChildItem -LiteralPath build/installer -Filter 'G134Office-Lite-Setup-*.exe' -File)
+          if ($lite.Count -ne 1) { throw "Expected one Lite installer, found $($lite.Count)." }
+          .\scripts\test-installer.ps1 -Installer $setups[0].FullName -LiteInstaller $lite[0].FullName
+
+      - name: Upload installer test logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer-smoke-logs
+          path: ${{ runner.temp }}/G134Office installer smoke/logs
+          if-no-files-found: ignore
+
       - name: Upload unsigned installer
         id: upload-unsigned
         uses: actions/upload-artifact@v7
@@ -94,6 +126,38 @@ jobs:
           path: build/installer/G134Office-Setup-*.exe
           archive: false
           if-no-files-found: error
+
+      - name: Upload standalone Lite installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: G134Office-Lite-Setup-unsigned
+          path: build/installer/G134Office-Lite-Setup-*.exe
+          archive: false
+          if-no-files-found: error
+
+      - name: Capture interactive installer wizard (when desktop available)
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: powershell
+        run: |
+          $setup = Get-ChildItem -LiteralPath build/installer -Filter 'G134Office-Setup-*.exe' -File | Select-Object -First 1
+          .\scripts\check-installer-ui.ps1 -Installer $setup.FullName -OutputDir (Join-Path $env:RUNNER_TEMP 'wizard-screenshots')
+
+      - name: Capture standalone Lite wizard (when desktop available)
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: powershell
+        run: |
+          $setup = Get-ChildItem -LiteralPath build/installer -Filter 'G134Office-Lite-Setup-*.exe' -File | Select-Object -First 1
+          .\scripts\check-installer-ui.ps1 -Installer $setup.FullName -OutputDir (Join-Path $env:RUNNER_TEMP 'wizard-screenshots/lite')
+
+      - name: Upload wizard screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer-wizard-screenshots
+          path: ${{ runner.temp }}/wizard-screenshots
+          if-no-files-found: ignore
 
       - name: Sign installer with SignPath
         id: signpath

@@ -4,7 +4,14 @@
 
 This log records published releases and selected subsequent changes visible in repository history. The main branch may be ahead of the published installers.
 
-## Unreleased — changes visible after the 1.0.1 release
+## Unreleased — 1.0.2 build
+
+- Improved Windows setup: native themed wizard, safer file associations, upgrade and edition guards.
+- Added a standalone compact Lite installer with the same installation identity.
+- Added an opt-in updater that checks official stable releases, verifies SHA-256 and downloads the matching installer without executing it.
+- Centralized the suite version and added Windows installer and updater policy tests.
+
+## Unreleased — other changes after the 1.0.1 release
 
 - Expanded browser Lite text tools, including a C++ WebAssembly text counter and on-demand Python components.
 - Added an alternative Qt Fusion-inspired browser panel.
