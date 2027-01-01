@@ -30,11 +30,30 @@ object DocumentFormats {
 
     fun readDocument(file: File): Document = when (kind(file)) {
         "docx" -> readRichDocx(file)
-        "doc" -> readRichDoc(file)
+        "doc" -> when (legacyWordContainer(file)) {
+            "docx" -> readRichDocx(file)
+            "rtf" -> RtfLayoutReader.read(file)
+            "html" -> HtmlLayoutReader.read(file)
+            else -> readRichDoc(file)
+        }
         "odt" -> OdtLayoutReader.read(file)
         "rtf" -> RtfLayoutReader.read(file)
         "html" -> HtmlLayoutReader.read(file)
         else -> Document.fromText(read(file))
+    }
+
+    /** Some older web exporters used .doc for HTML, RTF or zipped Word documents.
+     * Recognize these containers by their signatures; all .doc imports still require Save As. */
+    private fun legacyWordContainer(file: File): String {
+        val prefix = file.inputStream().use { it.readNBytes(4096) }
+        if (prefix.size >= 4 && prefix[0] == 0x50.toByte() && prefix[1] == 0x4b.toByte() &&
+            prefix[2] == 3.toByte() && prefix[3] == 4.toByte()) return "docx"
+        val head = String(prefix, StandardCharsets.UTF_8).trimStart('\uFEFF', ' ', '\t', '\r', '\n').lowercase()
+        return when {
+            head.startsWith("{\\rtf") -> "rtf"
+            head.startsWith("<!doctype html") || head.startsWith("<html") -> "html"
+            else -> "doc"
+        }
     }
 
     private fun readRichDoc(file: File): Document {
@@ -324,26 +343,45 @@ object DocumentFormats {
             name.endsWith(".pdf") -> "pdf"
             name.endsWith(".fb2") -> "fb2"
             name.endsWith(".epub") -> "epub"
+            name.substringAfterLast('.') in setOf("xls", "xlsx", "xlsm", "xlsb", "ods", "xlt", "xltx") -> "spreadsheet"
+            name.substringAfterLast('.') in setOf("ppt", "pptx", "pptm", "pps", "ppsx", "odp", "potx") -> "presentation"
             else -> "txt"
         }
     }
 
     fun isDocx(file: File?): Boolean = kind(file) == "docx"
 
-    fun canOpen(file: File): Boolean = kind(file) != "unknown"
+    fun canOpen(file: File): Boolean = kind(file) !in setOf("spreadsheet", "presentation")
+
+    /** These source formats can be read and edited in memory, but must be saved as a safe editable copy. */
+    fun suggestedWritableExtension(file: File): String = when (file.extension.lowercase()) {
+        "doc", "dot", "docm", "dotx", "epub" -> "docx"
+        "ott" -> "odt"
+        else -> file.extension.lowercase()
+    }
+
+    fun requiresSaveAs(file: File): Boolean =
+        suggestedWritableExtension(file) != file.extension.lowercase()
 
     fun read(file: File): String {
         if (!file.exists()) throw IllegalArgumentException("Файл не найден: ${file.name}")
+        if (!canOpen(file)) throw IllegalArgumentException("Для этого формата нужен отдельный редактор таблиц или презентаций.")
         if (file.length() == 0L) return ""
         return when (kind(file)) {
             "docx" -> readDocx(file)
-            "doc" -> readDoc(file)
+            "doc" -> when (legacyWordContainer(file)) {
+                "docx" -> readDocx(file)
+                "rtf" -> readRtf(file)
+                "html" -> readHtml(file)
+                else -> readDoc(file)
+            }
             "odt" -> readOdt(file)
             "html" -> readHtml(file)
             "rtf" -> readRtf(file)
             "pdf" -> readPdf(file)
             "fb2" -> readFb2(file)
             "epub" -> readEpub(file)
+            "spreadsheet", "presentation" -> throw IllegalArgumentException("Для этого формата нужен отдельный редактор таблиц или презентаций.")
             else -> readText(file)
         }
     }
@@ -353,10 +391,10 @@ object DocumentFormats {
             throw IllegalArgumentException("Шаблоны и документы с макросами нельзя безопасно перезаписать. Сохрани копию как .docx или .odt")
         }
         val format = kind(file)
-        AtomicFileSave.write(file) { temporary -> writeContent(temporary, text, format) }
+        AtomicFileSave.write(file) { temporary -> writeContent(temporary, text, format, file.takeIf { it.isFile }) }
     }
 
-    private fun writeContent(file: File, text: String, format: String) {
+    private fun writeContent(file: File, text: String, format: String, previous: File?) {
         when (format) {
             "docx" -> writeDocx(file, text)
             "doc" -> throw IllegalArgumentException("Старый .doc только читаем. Сохрани как .docx")
@@ -365,8 +403,9 @@ object DocumentFormats {
             "rtf" -> writeRtf(file, text)
             "pdf" -> writePdf(file, text)
             "fb2" -> writeFb2(file, text)
-            "epub" -> throw IllegalArgumentException("EPUB пока только открываем. Сохрани как .txt или .html")
-            else -> Files.writeString(file.toPath(), text, StandardCharsets.UTF_8)
+            "epub" -> throw IllegalArgumentException("EPUB пока только открываем. Сохрани как .docx, .txt или .html")
+            "spreadsheet", "presentation" -> throw IllegalArgumentException("Этот формат нельзя записывать как текст. Используй соответствующий редактор.")
+            else -> PlainTextCodec.write(file, text, previous)
         }
     }
 
@@ -934,44 +973,7 @@ object DocumentFormats {
         return out
     }
 
-    private fun readText(file: File): String {
-        val bytes = Files.readAllBytes(file.toPath())
-        return String(bytes, detectCharset(bytes)).removePrefix("\uFEFF")
-    }
-
-    private fun detectCharset(bytes: ByteArray): Charset {
-        if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) {
-            return StandardCharsets.UTF_8
-        }
-        if (bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) {
-            return StandardCharsets.UTF_16LE
-        }
-        if (bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) {
-            return StandardCharsets.UTF_16BE
-        }
-        if (isValidUtf8(bytes)) return StandardCharsets.UTF_8
-        return Charset.forName("windows-1251")
-    }
-
-    private fun isValidUtf8(bytes: ByteArray): Boolean {
-        var i = 0
-        while (i < bytes.size) {
-            val b = bytes[i].toInt() and 0xFF
-            val extra = when {
-                b and 0x80 == 0 -> 0
-                b and 0xE0 == 0xC0 -> 1
-                b and 0xF0 == 0xE0 -> 2
-                b and 0xF8 == 0xF0 -> 3
-                else -> return false
-            }
-            if (i + extra >= bytes.size) return false
-            for (k in 1..extra) {
-                if (bytes[i + k].toInt() and 0xC0 != 0x80) return false
-            }
-            i += extra + 1
-        }
-        return true
-    }
+    private fun readText(file: File): String = PlainTextCodec.read(file)
 
     private fun stripTags(s: String) = s
         .replace(Regex("<[^>]+>"), "")

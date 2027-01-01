@@ -158,6 +158,83 @@ class DocumentSaveTest {
     }
 
     @Test
+    fun `text opens and saves UTF16 with BOM and Windows line endings`() {
+        val target = directory.resolve("unicode.txt").toFile()
+        val bom = byteArrayOf(-1, -2)
+        val charset = Charsets.UTF_16LE
+        target.writeBytes(bom + "Привет\r\nМир\r\n".toByteArray(charset))
+        val doc = DocumentFormats.readDocument(target)
+        assertEquals("Привет\nМир\n", doc.toPlainText())
+        doc.replaceRange(0, 6, "Текст")
+        DocumentFormats.write(target, doc)
+        assertContentEquals(bom + "Текст\r\nМир\r\n".toByteArray(charset), target.readBytes())
+    }
+
+    @Test
+    fun `legacy text preserves encoding and rejects lossy edits`() {
+        val target = directory.resolve("legacy.txt").toFile()
+        val charset = java.nio.charset.Charset.forName("windows-1251")
+        target.writeBytes("Привет\r\nМир".toByteArray(charset))
+        DocumentFormats.write(target, "Новый\nМир")
+        val expected = "Новый\r\nМир".toByteArray(charset)
+        assertContentEquals(expected, target.readBytes())
+        assertFailsWith<IllegalArgumentException> { DocumentFormats.write(target, "Привет 🌍") }
+        assertContentEquals(expected, target.readBytes())
+    }
+
+    @Test
+    fun `office binary formats are never treated as plain text`() {
+        for (extension in listOf("xlsx", "xls", "ods", "pptx", "ppt", "odp")) {
+            val file = directory.resolve("file.$extension").toFile()
+            val original = byteArrayOf(1, 2, 0, -1)
+            file.writeBytes(original)
+            assertFailsWith<IllegalArgumentException> { DocumentFormats.readDocument(file) }
+            assertFailsWith<IllegalArgumentException> { DocumentFormats.write(file, "new") }
+            assertContentEquals(original, file.readBytes())
+        }
+        assertEquals("docx", DocumentFormats.suggestedWritableExtension(directory.resolve("legacy.doc").toFile()))
+        assertEquals("odt", DocumentFormats.suggestedWritableExtension(directory.resolve("template.ott").toFile()))
+    }
+
+    @Test
+    fun `editable document formats reopen after a text edit`() {
+        for (extension in listOf("docx", "odt", "rtf", "html", "txt")) {
+            val file = directory.resolve("edit.$extension").toFile()
+            DocumentFormats.write(file, org.example.engine.Document.fromText("Привет, мир"))
+            val document = DocumentFormats.readDocument(file)
+            assertTrue(document.toPlainText().contains("Привет, мир"), extension)
+            document.replaceRange(0, 6, "Здравствуй")
+            DocumentFormats.write(file, document)
+            assertTrue(DocumentFormats.readDocument(file).toPlainText().contains("Здравствуй, мир"), extension)
+        }
+    }
+
+    @Test
+    fun `legacy doc extension imports known alternative containers and preserves originals`() {
+        for (extension in listOf("docx", "rtf", "html")) {
+            val actual = directory.resolve("real.$extension").toFile()
+            DocumentFormats.write(actual, org.example.engine.Document.fromText("Привет, мир"))
+            val legacy = directory.resolve("legacy-$extension.doc").toFile()
+            actual.copyTo(legacy)
+            val original = legacy.readBytes()
+            assertTrue(DocumentFormats.readDocument(legacy).toPlainText().contains("Привет, мир"), extension)
+            assertTrue(DocumentFormats.requiresSaveAs(legacy))
+            assertFailsWith<IllegalArgumentException> { DocumentFormats.write(legacy, "edited") }
+            assertContentEquals(original, legacy.readBytes())
+        }
+    }
+
+    @Test
+    fun `UTF8 BOM survives editing and save`() {
+        val target = directory.resolve("bom.txt").toFile()
+        val bom = byteArrayOf(-17, -69, -65)
+        target.writeBytes(bom + "Текст".toByteArray())
+        assertEquals("Текст", DocumentFormats.read(target))
+        DocumentFormats.write(target, "Новый текст")
+        assertContentEquals(bom + "Новый текст".toByteArray(), target.readBytes())
+    }
+
+    @Test
     fun `pdf session rotates and keeps page after save`() {
         val source = directory.resolve("book.pdf").toFile()
         DocumentFormats.write(source, (1..5).joinToString("\n") { "Стр$it" })
