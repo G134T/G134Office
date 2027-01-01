@@ -168,7 +168,7 @@ class Document {
 
     fun fromPlainText(raw: String) {
         blocks.clear()
-        raw.split('\n').forEach { blocks += Paragraph(it) }
+        raw.replace("\r\n", "\n").replace('\r', '\n').split('\n').forEach { blocks += Paragraph(it) }
         if (blocks.isEmpty()) blocks += Paragraph()
     }
 

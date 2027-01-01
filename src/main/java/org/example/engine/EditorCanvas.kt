@@ -112,9 +112,14 @@ class EditorCanvas : ScrollPane() {
     private var hoveredGuide = Guides.Handle.NONE
     private var officeMode = UiChrome.STANDARD
     private var layingOut = false
+    private var movingViewport = false
+    private var layoutZoom = zoom
+    private val paragraphCache = Layout.ParagraphCache()
 
     init {
         styleClass.add("editor-desk")
+        // The viewport-sized canvas must not participate in the scrollable sheet's size calculation.
+        canvas.isManaged = false
         sheet.children += canvas
         content = sheet
         isFitToWidth = true
@@ -122,9 +127,13 @@ class EditorCanvas : ScrollPane() {
         style = "-fx-background-color: #3a3a3a;"
         isFocusTraversable = true
         canvas.isFocusTraversable = true
-        viewportBoundsProperty().addListener { _, _, _ -> relayout(notify = false) }
-        vvalueProperty().addListener { _, _, _ -> positionCanvas() }
-        hvalueProperty().addListener { _, _, _ -> positionCanvas() }
+        viewportBoundsProperty().addListener { _, old, next ->
+            // The skin also updates viewportBounds when scrolling. Its origin is NOT a
+            // size change: relayout here used to jump back to the caret on mouse wheel.
+            if (!layingOut && (old.width != next.width || old.height != next.height)) positionCanvas()
+        }
+        vvalueProperty().addListener { _, _, _ -> if (!layingOut && !movingViewport) positionCanvas() }
+        hvalueProperty().addListener { _, _, _ -> if (!layingOut && !movingViewport) positionCanvas() }
         setOnMouseClicked {
             requestFocus()
             canvas.requestFocus()
@@ -221,6 +230,13 @@ class EditorCanvas : ScrollPane() {
                 val next = zoom + if (event.deltaY > 0) 0.1 else -0.1
                 val handler = onZoomRequested
                 if (handler != null) handler(next) else setZoom(next)
+                event.consume()
+            } else if (event.deltaY != 0.0 || event.deltaX != 0.0) {
+                // Wheel/trackpad deltas are pixels, not a fraction of the full document.
+                // Keep the text cursor where it was and consume exactly one scroll.
+                val horizontal = if (event.isShiftDown && event.deltaX == 0.0) event.deltaY else event.deltaX
+                val vertical = if (event.isShiftDown && event.deltaX == 0.0) 0.0 else event.deltaY
+                scrollToPixels(canvas.layoutX - horizontal, canvas.layoutY - vertical)
                 event.consume()
             }
         }
@@ -573,7 +589,7 @@ class EditorCanvas : ScrollPane() {
         caretPara = (document.paragraphs.size - 1).coerceAtLeast(0)
         caretChar = document.paragraphs.getOrNull(caretPara)?.text?.length ?: 0
         clearSel()
-        relayout(false)
+        relayout(false, followCaret = true, resetViewport = true)
         publishStyle()
     }
 
@@ -602,7 +618,7 @@ class EditorCanvas : ScrollPane() {
         caretPara = 0
         caretChar = 0
         clearSel()
-        relayout(false)
+        relayout(false, followCaret = true, resetViewport = true)
         publishStyle()
     }
 
@@ -842,9 +858,10 @@ class EditorCanvas : ScrollPane() {
     }
 
     fun setGuides(rulerOn: Boolean, gridOn: Boolean) {
+        val sizeChanged = showRuler != rulerOn
         showRuler = rulerOn
         showGrid = gridOn
-        paint()
+        if (sizeChanged) relayout(false) else paint()
     }
 
     fun setFanficMode(on: Boolean) {
@@ -853,11 +870,17 @@ class EditorCanvas : ScrollPane() {
         relayout(false)
     }
 
-    fun relayout(notify: Boolean = true) {
+    fun relayout(notify: Boolean = true, followCaret: Boolean = notify, resetViewport: Boolean = false) {
         if (layingOut) return
+        // Preserve the pixel position (or logical position on zoom), not vvalue:
+        // adding one page changes what a normalized scroll value means.
+        val factor = zoom / layoutZoom
+        val oldX = if (resetViewport) 0.0 else canvas.layoutX * factor
+        val oldY = if (resetViewport) 0.0 else canvas.layoutY * factor
         layingOut = true
         try {
-            layout = Layout.build(if (fanficMode) fanficLayoutDocument() else document)
+            layout = if (fanficMode) Layout.build(fanficLayoutDocument()) else Layout.build(document, paragraphCache)
+            layoutZoom = zoom
             val metrics = pageMetrics()
             val docW = metrics.logicalWidth * zoom
             val docH = metrics.documentHeight * zoom
@@ -867,7 +890,8 @@ class EditorCanvas : ScrollPane() {
             sheet.prefHeight = docH
             // Commit the tall sheet before scrolling, or ScrollPane clamps vvalue back to 0.
             super.layout()
-            ensureCaretVisible()
+            scrollToPixels(oldX, oldY, repaint = false)
+            if (followCaret) ensureCaretVisible()
             positionCanvas()
             if (notify) onCaretMoved?.invoke(caretPara)
             if (notify) publishStyle()
@@ -902,6 +926,19 @@ class EditorCanvas : ScrollPane() {
         canvas.layoutX = if (maxX == 0.0) 0.0 else hvalue * maxX
         canvas.layoutY = if (maxY == 0.0) 0.0 else vvalue * maxY
         paint()
+    }
+
+    private fun scrollToPixels(x: Double, y: Double, repaint: Boolean = true) {
+        val maxX = (sheetWidth() - viewportBounds.width).coerceAtLeast(0.0)
+        val maxY = (sheetHeight() - viewportBounds.height).coerceAtLeast(0.0)
+        movingViewport = true
+        try {
+            hvalue = if (maxX > 0.0) (x / maxX).coerceIn(0.0, 1.0) else 0.0
+            vvalue = if (maxY > 0.0) (y / maxY).coerceIn(0.0, 1.0) else 0.0
+        } finally {
+            movingViewport = false
+        }
+        if (repaint) positionCanvas()
     }
 
     private fun sheetWidth(): Double =
@@ -941,8 +978,8 @@ class EditorCanvas : ScrollPane() {
             val y = hit.y * zoom
             val margin = 32.0
             val next = when {
-                y < top + margin -> y - margin
-                y + hit.h * zoom > top + viewH - margin -> y + hit.h * zoom - viewH + margin
+                y < top -> y - margin
+                y + hit.h * zoom > top + viewH -> y + hit.h * zoom - viewH + margin
                 else -> null
             }
             if (next != null) vvalue = (next / totalY).coerceIn(0.0, 1.0)
@@ -953,8 +990,8 @@ class EditorCanvas : ScrollPane() {
             val x = hit.x * zoom
             val margin = 24.0
             val next = when {
-                x < left + margin -> x - margin
-                x > left + viewW - margin -> x - viewW + margin
+                x < left -> x - margin
+                x > left + viewW -> x - viewW + margin
                 else -> null
             }
             if (next != null) hvalue = (next / totalX).coerceIn(0.0, 1.0)
@@ -989,9 +1026,15 @@ class EditorCanvas : ScrollPane() {
         val selB = if (hasSel) selEnd() else -1
         val visibleTop = canvas.layoutY / zoom
         val visibleBottom = visibleTop + canvas.height / zoom
-        layout.pages.forEach { page ->
+        // Pages are uniformly spaced; visit only the viewport range even for very long documents.
+        val step = layout.pageHeight + pageMetrics().gap
+        val firstY = pageOy(0)
+        val firstPage = kotlin.math.floor((visibleTop - firstY) / step).toInt().coerceIn(0, layout.pages.lastIndex)
+        val lastPage = kotlin.math.floor((visibleBottom - firstY) / step).toInt().coerceIn(0, layout.pages.lastIndex)
+        for (pageIndex in firstPage..lastPage) {
+            val page = layout.pages[pageIndex]
             val oy = pageOy(page.index)
-            if (oy + layout.pageHeight < visibleTop || oy > visibleBottom) return@forEach
+            if (oy + layout.pageHeight < visibleTop || oy > visibleBottom) continue
             if (!fanficMode) {
                 if (showRuler) drawRulers(g, ox, oy)
                 g.fill = Color.WHITE
@@ -1005,6 +1048,7 @@ class EditorCanvas : ScrollPane() {
                 g.fillRect(ox, oy, layout.pageWidth, layout.pageHeight)
             }
             page.lines.forEach { line ->
+                if (oy + line.y + line.height + 2.0 < visibleTop || oy + line.y - 2.0 > visibleBottom) return@forEach
                 if (selA >= 0) drawSel(g, ox, oy, line, selA, selB)
                 if (fanficMode && line.text.isEmpty()) {
                     val mark = "✦ ✦ ✦"
@@ -1027,7 +1071,7 @@ class EditorCanvas : ScrollPane() {
                     g.font = runFont
                     g.fill = span.color?.let { runCatching { Color.web(it) }.getOrNull() } ?: textFill
                     g.fillText(span.text, ox + span.x, baseline)
-                    val glyph = measure(span.text, runFont)
+                    val glyph = if (span.underline || span.strikethrough) measure(span.text, runFont) else 0.0
                     if (span.underline) {
                         g.stroke = g.fill as Color
                         g.strokeLine(ox + span.x, baseline + 2, ox + span.x + glyph, baseline + 2)
