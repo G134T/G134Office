@@ -81,7 +81,8 @@ class AdapterTests(unittest.TestCase):
                               capture_output=True, timeout=15)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         entry = json.loads(proc.stdout)["mcpServers"]["g134office-ai-bus"]
-        self.assertIn(str(unused), entry["args"])
+        actual_db = Path(entry["args"][entry["args"].index("--db") + 1])
+        self.assertEqual(actual_db.resolve(), unused.resolve())
         self.assertIn("multitool-gigachat", entry["args"])
         self.assertFalse(unused.parent.exists())
 
