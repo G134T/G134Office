@@ -107,4 +107,4 @@ https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/code-si
 
 ## Шина ИИ для разработки
 
-[AI Bus](docs/AI_BUS.md) — локальная координация задач Codex, Grok, Claude Code и Gemini CLI: очередь, области работы, статусы, сообщения и передача задач.
+[AI Bus](docs/AI_BUS.md) — локальная координация задач Codex, Grok, Claude Code, Gemini CLI и Мультитула DISRUPT: очередь, области работы, статусы, сообщения и передача задач. [Подключение Мультитула через MCP](docs/MULTITOOL_MCP.md).
