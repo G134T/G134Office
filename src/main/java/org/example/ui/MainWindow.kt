@@ -23,6 +23,7 @@ import javafx.stage.Screen
 import javafx.stage.Stage
 import javafx.stage.WindowEvent
 import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException
+import org.example.StartupFiles
 import org.example.document.DocumentFormats
 import org.example.document.DocumentSession
 import org.example.document.PdfWorkspace
@@ -273,7 +274,7 @@ class MainWindow(private val stage: Stage) {
         }
         session.reset()
         engineView.loadPlain("")
-        val opening = startupPaths.any { it.isNotBlank() }
+        val opening = StartupFiles.parse(startupPaths).isNotEmpty()
         if (opening) atStartCenter = false
         applyTheme(currentTheme)
         if (!opening) showStartCenter()
@@ -286,26 +287,15 @@ class MainWindow(private val stage: Stage) {
 
     /** Первый путь открывается сразу. Остальные только называются в строке состояния. */
     private fun openCommandLine(paths: List<String>) {
-        var first: String? = null
-        val rest = StringBuilder()
-        var extra = 0
-        for (path in paths) {
-            if (path.isBlank()) continue
-            if (first == null) {
-                first = path
-                continue
-            }
-            if (extra > 0) rest.append(", ")
-            rest.append(File(path).name)
-            extra++
-        }
-        val path = first ?: return
-        openDocument(File(path))
+        val files = StartupFiles.parse(paths)
+        val first = files.firstOrNull() ?: return
+        openDocument(first)
         if (session.file == null) {
             showStartCenter()
             return
         }
-        if (extra > 0) status.setMessage("Открыт только первый файл. Ещё не открыты: $rest")
+        if (files.size > 1) status.setMessage("Открыт только первый файл. Ещё не открыты: " +
+            files.drop(1).joinToString(", ") { it.name })
     }
 
     /** Лента Word не рисует второй ряд вкладок: пункты общего меню сами открывают свою панель. */
@@ -851,7 +841,10 @@ class MainWindow(private val stage: Stage) {
                 if (uiSettings.openMode == "ФФ") setFanficMode(true)
                 engineView.requestFocus()
             }
-            if (session.file == opened) recentDocuments.add(opened)
+            if (session.file == opened) {
+                recentDocuments.add(opened)
+                System.err.println("Document opened: ${opened.absolutePath}")
+            }
             refreshChrome()
         } catch (ex: Exception) {
             error("Не смог открыть файл", ex)
@@ -866,7 +859,7 @@ class MainWindow(private val stage: Stage) {
         if (file.isFile) return file
         val path = file.path
         val nfc = Normalizer.normalize(path, Normalizer.Form.NFC)
-        if (nfc !== path) {
+        if (nfc != path) {
             val normalized = File(nfc)
             if (normalized.isFile) return normalized
         }
@@ -953,8 +946,8 @@ class MainWindow(private val stage: Stage) {
 
     private fun saveDocument(saveAs: Boolean): Boolean {
         var file = session.file
-        val dialog = chooser(true)
-        if (saveAs || file == null) {
+        if (saveAs || file == null || DocumentFormats.requiresSaveAs(file)) {
+            val dialog = chooser(true)
             file = dialog.showSaveDialog(stage) ?: return false
             file = ensureExtension(file, dialog)
         }
@@ -1008,11 +1001,19 @@ class MainWindow(private val stage: Stage) {
         if (saving && uiSettings.saveFolder.isNotBlank()) {
             File(uiSettings.saveFolder).takeIf { it.isDirectory }?.let { dialog.initialDirectory = it }
         }
+        if (saving) session.file?.let { source ->
+            if (dialog.initialDirectory == null) source.absoluteFile.parentFile?.takeIf { it.isDirectory }
+                ?.let { dialog.initialDirectory = it }
+            val extension = DocumentFormats.suggestedWritableExtension(source)
+            dialog.initialFileName = if (extension.isBlank()) source.name else "${source.nameWithoutExtension}.$extension"
+        }
         dialog.title = if (saving) "Сохранение документа" else "Открытие документа"
-        val wordNew = FileChooser.ExtensionFilter("Word 2007+ (*.docx, *.docm, *.dotx)", "*.docx", "*.docm", "*.dotx")
+        val wordNew = if (saving) FileChooser.ExtensionFilter("Word (*.docx)", "*.docx")
+            else FileChooser.ExtensionFilter("Word 2007+ (*.docx, *.docm, *.dotx)", "*.docx", "*.docm", "*.dotx")
         val wordOld = FileChooser.ExtensionFilter("Word 97–2003 (*.doc, *.dot)", "*.doc", "*.dot")
-        val odt = FileChooser.ExtensionFilter("OpenDocument (*.odt, *.ott)", "*.odt", "*.ott")
-        val txt = FileChooser.ExtensionFilter("Текст (*.txt, *.md)", "*.txt", "*.md")
+        val odt = if (saving) FileChooser.ExtensionFilter("OpenDocument (*.odt)", "*.odt")
+            else FileChooser.ExtensionFilter("OpenDocument (*.odt, *.ott)", "*.odt", "*.ott")
+        val txt = FileChooser.ExtensionFilter("Текст (*.txt, *.md, *.csv, *.xml, *.json)", "*.txt", "*.md", "*.csv", "*.xml", "*.json")
         val html = FileChooser.ExtensionFilter("HTML (*.html, *.htm)", "*.html", "*.htm")
         val rtf = FileChooser.ExtensionFilter("RTF (*.rtf)", "*.rtf")
         val pdf = FileChooser.ExtensionFilter("PDF (*.pdf)", "*.pdf")
@@ -1025,7 +1026,7 @@ class MainWindow(private val stage: Stage) {
             "*.txt", "*.md", "*.fb2", "*.epub", "*.csv", "*.xml", "*.json"
         )
         val all = FileChooser.ExtensionFilter("Все файлы", "*.*")
-        if (saving) dialog.extensionFilters.addAll(docs, wordNew, odt, txt, html, rtf, pdf, fb2, all)
+        if (saving) dialog.extensionFilters.addAll(wordNew, odt, txt, html, rtf, pdf, fb2, all)
         else dialog.extensionFilters.addAll(docs, wordNew, wordOld, odt, txt, html, rtf, pdf, books, all)
         dialog.selectedExtensionFilter = when (DocumentFormats.kind(session.file)) {
             "docx" -> wordNew
@@ -1034,8 +1035,10 @@ class MainWindow(private val stage: Stage) {
             "html" -> html
             "rtf" -> rtf
             "pdf" -> pdf
-            "fb2", "epub" -> if (saving) fb2 else books
-            else -> if (saving && uiSettings.format == "ODT") odt else if (saving) wordNew else docs
+            "fb2" -> if (saving) fb2 else books
+            "epub" -> if (saving) wordNew else books
+            else -> if (saving && session.file != null) txt
+                else if (saving && uiSettings.format == "ODT") odt else if (saving) wordNew else docs
         }
         return dialog
     }

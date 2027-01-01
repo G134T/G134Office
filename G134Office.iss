@@ -172,7 +172,9 @@ Root: HKA; Components: full; Tasks: formats\books; Subkey: "Software\Classes\.fb
 Root: HKA; Components: full; Tasks: formats\books; Subkey: "Software\Classes\.epub\OpenWithProgids"; ValueType: string; ValueName: "G134Office.Document"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Components: full; Subkey: "Software\Classes\G134Office.Document"; ValueType: string; ValueName: ""; ValueData: "G134Office Document"; Flags: uninsdeletekey
 Root: HKA; Components: full; Subkey: "Software\Classes\G134Office.Document\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"
-Root: HKA; Components: full; Subkey: "Software\Classes\G134Office.Document\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
+Root: HKA; Components: full; Subkey: "Software\Classes\G134Office.Document\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" --open ""%1"""
+Root: HKA; Components: full; Subkey: "Software\Classes\Applications\{#MyAppExeName}"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "G134Office"; Flags: uninsdeletekey
+Root: HKA; Components: full; Subkey: "Software\Classes\Applications\{#MyAppExeName}\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" --open ""%1"""
 
 #endif
 [Run]

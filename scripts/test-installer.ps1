@@ -50,15 +50,23 @@ Assert-True (-not (Test-Path -LiteralPath $target)) 'Smoke-test target already e
 New-Item -ItemType Directory -Path $logDir -Force | Out-Null
 $docxDefault = Get-DefaultAssociation '.docx'
 $pdfDefault = Get-DefaultAssociation '.pdf'
+$txtDefault = Get-DefaultAssociation '.txt'
 
 try {
-    Run-Setup 'full' 'desktopicon,formats\wordopenxml' 'full-install'
+    Run-Setup 'full' 'desktopicon,formats\wordopenxml,formats\text' 'full-install'
     Assert-True (Test-Path -LiteralPath (Join-Path $target 'G134Office.exe')) 'Full executable missing'
     Assert-True (Test-Path -LiteralPath (Join-Path $target 'G134OfficeUpdater.exe')) 'Updater missing in Full'
     Assert-True (Test-Path -LiteralPath (Join-Path $target 'runtime\lib\modules')) 'Bundled Java runtime missing'
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $target 'G134OfficeLite.exe'))) 'Lite was unexpectedly installed'
     Assert-True (Test-Path -LiteralPath $desktopLink) 'Requested desktop shortcut missing'
     Assert-True (Test-OpenWith '.docx') 'DOCX OpenWith entry was not registered'
+    Assert-True (Test-OpenWith '.txt') 'TXT OpenWith entry was not registered'
+    Assert-True ((Get-DefaultAssociation '.txt') -eq $txtDefault) 'TXT default handler changed'
+    $expectedCommand = '"{0}" --open "%1"' -f (Join-Path $target 'G134Office.exe')
+    foreach ($key in @('G134Office.Document', 'Applications\G134Office.exe')) {
+        $command = (Get-Item -LiteralPath "HKLM:\SOFTWARE\Classes\$key\shell\open\command").GetValue('')
+        Assert-True ($command -eq $expectedCommand) "Invalid shell command for $key"
+    }
     Assert-True (-not (Test-OpenWith '.pdf')) 'Unselected PDF format was registered'
     Assert-True ((Get-DefaultAssociation '.docx') -eq $docxDefault) 'DOCX default handler changed'
 
@@ -81,6 +89,7 @@ try {
     Run-Setup 'full' 'formats\pdf' 'full-reinstall'
     Assert-True (Test-Path -LiteralPath $keep) 'Reinstall deleted user content'
     Assert-True (-not (Test-OpenWith '.docx')) 'Deselected DOCX association remained'
+    Assert-True (-not (Test-OpenWith '.txt')) 'Deselected TXT association remained'
     Assert-True (Test-OpenWith '.pdf') 'Newly selected PDF association missing'
     Assert-True (-not (Test-Path -LiteralPath $desktopLink)) 'Deselected shortcut remained'
     Assert-True ((Get-DefaultAssociation '.pdf') -eq $pdfDefault) 'PDF default handler changed'
@@ -88,6 +97,8 @@ try {
     Run-Uninstall 'full-uninstall'
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $target 'G134Office.exe'))) 'Full executable remained'
     Assert-True (-not (Test-OpenWith '.pdf')) 'PDF OpenWith entry remained after uninstall'
+    Assert-True (-not (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Classes\Applications\G134Office.exe')) 'Application command remained after uninstall'
+    Assert-True ((Get-DefaultAssociation '.txt') -eq $txtDefault) 'TXT default changed after uninstall'
     Assert-True ((Get-DefaultAssociation '.docx') -eq $docxDefault) 'DOCX default changed after uninstall'
     Assert-True ((Get-DefaultAssociation '.pdf') -eq $pdfDefault) 'PDF default changed after uninstall'
     Assert-True (Test-Path -LiteralPath $keep) 'Uninstall deleted user content'
