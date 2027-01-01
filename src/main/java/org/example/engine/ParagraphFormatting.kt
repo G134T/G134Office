@@ -209,39 +209,48 @@ object ParagraphFormatting {
         a.bold == b.bold && a.italic == b.italic && a.underline == b.underline &&
         a.strikethrough == b.strikethrough && a.color == b.color
 
-    fun isWordChar(ch: Char) = ch.isLetterOrDigit() || ch == '_' || ch == '-'
+    fun isWordChar(ch: Char) = isWordCodePoint(ch.code)
 
-    /** Ctrl+стрелка: граница следующего или предыдущего слова. */
+    private fun isWordCodePoint(code: Int) = Character.isLetterOrDigit(code) || code == '_'.code || code == '-'.code
+
+    /** Ctrl+стрелка и Ctrl+Backspace/Delete: границы слов без разрыва графем. */
     fun moveWord(text: String, index: Int, forward: Boolean): Int {
-        val i0 = index.coerceIn(0, text.length)
+        val boundaries = TextBoundaries.offsets(text)
+        val found = boundaries.binarySearch(index.coerceIn(0, text.length))
+        val at = if (found >= 0) found else -found - 2
+        fun word(i: Int) = i < boundaries.lastIndex && isWordCodePoint(text.codePointAt(boundaries[i]))
         if (forward) {
-            var i = i0
-            while (i < text.length && isWordChar(text[i])) i++
-            while (i < text.length && !isWordChar(text[i])) i++
-            return i
+            var i = at
+            while (i < boundaries.lastIndex && word(i)) i++
+            while (i < boundaries.lastIndex && !word(i)) i++
+            return boundaries[i]
         }
-        var i = i0
-        if (i == 0) return 0
-        i--
-        while (i > 0 && !isWordChar(text[i])) i--
-        while (i > 0 && isWordChar(text[i - 1])) i--
-        return i
+        var i = if (found >= 0) at - 1 else at
+        if (i < 0) return 0
+        while (i > 0 && !word(i)) i--
+        while (i > 0 && word(i - 1)) i--
+        return boundaries[i]
     }
 
     fun wordBounds(text: String, index: Int): IntRange {
         if (text.isEmpty()) return 0 until 0
-        val i = index.coerceIn(0, text.lastIndex)
+        val boundaries = TextBoundaries.offsets(text)
+        val found = boundaries.binarySearch(index.coerceIn(0, text.lastIndex))
+        val i = if (found >= 0) found else -found - 2
+        fun category(n: Int): Int {
+            val code = text.codePointAt(boundaries[n])
+            return when {
+                isWordCodePoint(code) -> 0
+                Character.isWhitespace(code) || Character.isSpaceChar(code) -> 1
+                else -> 2
+            }
+        }
+        val kind = category(i)
         var a = i
         var b = i + 1
-        if (isWordChar(text[i])) {
-            while (a > 0 && isWordChar(text[a - 1])) a--
-            while (b < text.length && isWordChar(text[b])) b++
-        } else {
-            val space = text[i].isWhitespace()
-            while (a > 0 && text[a - 1].isWhitespace() == space && isWordChar(text[a - 1]) == isWordChar(text[i])) a--
-            while (b < text.length && text[b].isWhitespace() == space && isWordChar(text[b]) == isWordChar(text[i])) b++
-        }
-        return a until b
+        while (a > 0 && category(a - 1) == kind) a--
+        while (b < boundaries.lastIndex && category(b) == kind) b++
+        return boundaries[a] until boundaries[b]
     }
 
     fun toClipboardHtml(parts: List<List<TextRun>>): String {

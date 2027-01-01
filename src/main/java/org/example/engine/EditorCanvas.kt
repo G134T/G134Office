@@ -63,6 +63,9 @@ class EditorCanvas : ScrollPane() {
     private var layout: LayoutResult = Layout.build(document)
     private var caretPara = 0
     private var caretChar = 0
+    // At a soft wrap, one UTF-16 offset can be both the end of one row and the
+    // start of the next. Preserve visual affinity for End, mouse and Up/Down.
+    private var preferPreviousLine = false
     private var anchorPara = 0
     private var anchorChar = 0
     private var hasSel = false
@@ -85,8 +88,18 @@ class EditorCanvas : ScrollPane() {
     private var caretBlinkKey = ""
     private var caretPeriodMs = systemCaretBlinkMs
     private val caretBlink = Timeline().apply { cycleCount = Timeline.INDEFINITE }
-    private val undo = ArrayDeque<Document>()
-    private val redo = ArrayDeque<Document>()
+    private data class EditState(
+        val document: Document,
+        val caretPara: Int,
+        val caretChar: Int,
+        val anchorPara: Int,
+        val anchorChar: Int,
+        val hasSelection: Boolean,
+        val preferPreviousLine: Boolean
+    )
+
+    private val undo = ArrayDeque<EditState>()
+    private val redo = ArrayDeque<EditState>()
     private val imageCache = IdentityHashMap<ImageBlock, Image>()
 
     private val ptPerMm = Guides.ptPerMm
@@ -124,6 +137,10 @@ class EditorCanvas : ScrollPane() {
                 return@addEventHandler
             }
             val extend = e.isShiftDown
+            if (extend && !hasSel) {
+                anchorPara = caretPara
+                anchorChar = caretChar
+            }
             pickCaret(documentX(e.x), documentY(e.y))
             if (!extend) {
                 anchorPara = caretPara
@@ -140,6 +157,7 @@ class EditorCanvas : ScrollPane() {
         canvas.addEventHandler(MouseEvent.MOUSE_CLICKED) { e ->
             if (e.clickCount < 2) return@addEventHandler
             val para = document.paragraphs.getOrNull(caretPara) ?: return@addEventHandler
+            preferPreviousLine = false
             if (e.clickCount >= 3) {
                 anchorChar = 0
                 caretChar = para.text.length
@@ -425,7 +443,8 @@ class EditorCanvas : ScrollPane() {
     fun reveal(paragraph: Int, charInParagraph: Int) {
         val para = document.paragraphs.getOrNull(paragraph) ?: return
         caretPara = paragraph
-        caretChar = charInParagraph.coerceIn(0, para.text.length)
+        caretChar = TextBoundaries.nearest(para.text, charInParagraph)
+        preferPreviousLine = false
         anchorPara = caretPara
         anchorChar = caretChar
         hasSel = false
@@ -549,6 +568,8 @@ class EditorCanvas : ScrollPane() {
         imageCache.clear()
         clearTypingStyle()
         document.fromPlainText(text)
+        preferPreviousLine = false
+        stickX = null
         caretPara = (document.paragraphs.size - 1).coerceAtLeast(0)
         caretChar = document.paragraphs.getOrNull(caretPara)?.text?.length ?: 0
         clearSel()
@@ -568,6 +589,8 @@ class EditorCanvas : ScrollPane() {
         imageCache.clear()
         clearTypingStyle()
         document.loadBlocks(source.blocks)
+        preferPreviousLine = false
+        stickX = null
         document.applyPaper(source.paper, source.landscape)
         document.pageWidthPt = source.pageWidthPt
         document.pageHeightPt = source.pageHeightPt
@@ -589,31 +612,21 @@ class EditorCanvas : ScrollPane() {
 
     fun undo() {
         if (undo.isEmpty()) return
-        redo.addLast(document.copy())
-        restore(undo.removeLast())
-        caretPara = 0
-        caretChar = 0
-        clearSel()
-        clearTypingStyle()
-        relayout()
+        redo.addLast(captureEditState())
+        restoreEditState(undo.removeLast())
     }
 
     fun redo() {
         if (redo.isEmpty()) return
-        undo.addLast(document.copy())
-        restore(redo.removeLast())
-        caretPara = 0
-        caretChar = 0
-        clearSel()
-        clearTypingStyle()
-        relayout()
+        undo.addLast(captureEditState())
+        restoreEditState(redo.removeLast())
     }
 
     fun replaceRange(from: Int, to: Int, word: String) {
         snapshot()
         val a = from.coerceIn(0, document.toPlainText().length)
         document.replaceRange(from, to, word)
-        placeCaret(a + word.length)
+        placeCaret(a + word.length, 1)
         clearSel()
         relayout()
     }
@@ -622,13 +635,14 @@ class EditorCanvas : ScrollPane() {
         if (ranges.isEmpty()) return
         snapshot()
         document.replaceRanges(ranges, replacement)
-        placeCaret(ranges.minOf { it.first } + replacement.length)
+        placeCaret(ranges.minOf { it.first } + replacement.length, 1)
         clearSel()
         clearTypingStyle()
         relayout()
     }
 
     fun selectAll() {
+        preferPreviousLine = false
         anchorPara = 0
         anchorChar = 0
         caretPara = document.paragraphs.lastIndex.coerceAtLeast(0)
@@ -638,11 +652,13 @@ class EditorCanvas : ScrollPane() {
     }
 
     fun selectRange(from: Int, to: Int) {
-        placeCaret(from)
+        // Programmatic selections (search, spellcheck) must not bisect a grapheme.
+        val direction = to.compareTo(from)
+        placeCaret(from, -direction)
         anchorPara = caretPara
         anchorChar = caretChar
-        placeCaret(to)
-        hasSel = from != to
+        placeCaret(to, direction)
+        hasSel = offsetOf(anchorPara, anchorChar) != caretOffset()
         paint()
     }
 
@@ -659,6 +675,7 @@ class EditorCanvas : ScrollPane() {
     fun insertPageBreak() {
         val para = document.paragraphs.getOrNull(caretPara) ?: return
         snapshot()
+        preferPreviousLine = false
         when {
             para.text.isEmpty() || caretChar <= 0 -> para.pageBreakBefore = true
             caretChar >= para.text.length -> {
@@ -758,7 +775,7 @@ class EditorCanvas : ScrollPane() {
             val end = if (hasSel) selEnd() else at
             document.replaceParts(at, end, parts)
             val inserted = parts.sumOf { runs -> runs.sumOf { it.text.length } } + (parts.size - 1).coerceAtLeast(0)
-            placeCaret(at + inserted)
+            placeCaret(at + inserted, 1)
             clearSel()
             relayout()
             return
@@ -775,13 +792,31 @@ class EditorCanvas : ScrollPane() {
         else document.replaceParts(at, end, clean.split('\n').map { line ->
             if (line.isEmpty()) emptyList() else listOf(style.copy(text = line))
         })
-        placeCaret(at + clean.length)
+        placeCaret(at + clean.length, 1)
         clearSel()
         relayout()
     }
 
+    private fun captureEditState() = EditState(
+        document.copy(), caretPara, caretChar, anchorPara, anchorChar, hasSel, preferPreviousLine
+    )
+
+    private fun restoreEditState(state: EditState) {
+        restore(state.document)
+        caretPara = state.caretPara
+        caretChar = state.caretChar
+        anchorPara = if (state.hasSelection) state.anchorPara else caretPara
+        anchorChar = if (state.hasSelection) state.anchorChar else caretChar
+        hasSel = state.hasSelection
+        preferPreviousLine = state.preferPreviousLine
+        stickX = null
+        clearTypingStyle()
+        armCaret()
+        relayout()
+    }
+
     private fun snapshot() {
-        undo.addLast(document.copy())
+        undo.addLast(captureEditState())
         if (undo.size > 80) undo.removeFirst()
         redo.clear()
     }
@@ -1339,9 +1374,8 @@ class EditorCanvas : ScrollPane() {
         val lines = layout.pages.flatMap { page ->
             page.lines.filter { it.paragraphIndex == caretPara }.map { page.index to it }
         }
-        val choice = lines.lastOrNull { (_, line) ->
-            caretChar >= line.startInParagraph && caretChar <= line.startInParagraph + line.text.length
-        } ?: return null
+        val candidates = lines.filter { (_, line) -> matchesCaret(line) }
+        val choice = (if (preferPreviousLine) candidates.firstOrNull() else candidates.lastOrNull()) ?: return null
         val local = (caretChar - choice.second.startInParagraph).coerceIn(0, choice.second.text.length)
         return Hit(pageOx() + Layout.prefixX(choice.second, local), pageOy(choice.first) + choice.second.y, choice.second.height)
     }
@@ -1353,14 +1387,14 @@ class EditorCanvas : ScrollPane() {
             val oy = pageOy(page.index)
             page.lines.forEach { line ->
                 val top = oy + line.y
-                val left = ox + line.x
-                if (y >= top && y <= top + line.height && x >= left - 8 && x <= left + line.width + 48) {
+                if (y >= top && y < top + line.height && x >= ox - 8 && x <= ox + layout.pageWidth + 8) {
                     found = line
                 }
             }
         }
         val line = found
         if (line == null) {
+            preferPreviousLine = false
             caretPara = document.paragraphs.lastIndex.coerceAtLeast(0)
             caretChar = document.paragraphs.getOrNull(caretPara)?.text?.length ?: 0
             return
@@ -1370,14 +1404,16 @@ class EditorCanvas : ScrollPane() {
         val localX = x - ox - line.x
         var best = 0
         var bestDist = Double.MAX_VALUE
-        for (i in 0..line.text.length) {
+        for (i in TextBoundaries.offsets(line.text)) {
             val d = abs(Layout.prefixX(line, i) - line.x - localX)
             if (d < bestDist) {
                 bestDist = d
                 best = i
             }
         }
-        caretChar = (line.startInParagraph + best).coerceIn(0, para.text.length)
+        if (localX >= line.width) best = line.text.length
+        caretChar = TextBoundaries.nearest(para.text, line.startInParagraph + best)
+        preferPreviousLine = best == line.text.length
     }
 
     private fun paintFormatBrush() {
@@ -1460,6 +1496,7 @@ class EditorCanvas : ScrollPane() {
                 KeyCode.I -> { toggleRunStyle(italic = true); e.consume(); return }
                 KeyCode.U -> { toggleRunStyle(underline = true); e.consume(); return }
                 KeyCode.A -> {
+                    preferPreviousLine = false
                     anchorPara = 0
                     anchorChar = 0
                     caretPara = document.paragraphs.lastIndex.coerceAtLeast(0)
@@ -1468,7 +1505,7 @@ class EditorCanvas : ScrollPane() {
                     paint()
                     e.consume(); return
                 }
-                KeyCode.Z -> { undo(); e.consume(); return }
+                KeyCode.Z -> { if (e.isShiftDown) redo() else undo(); e.consume(); return }
                 KeyCode.Y -> { redo(); e.consume(); return }
                 KeyCode.PLUS, KeyCode.ADD, KeyCode.EQUALS -> { zoomBy(0.1); e.consume(); return }
                 KeyCode.MINUS, KeyCode.SUBTRACT -> { zoomBy(-0.1); e.consume(); return }
@@ -1493,11 +1530,11 @@ class EditorCanvas : ScrollPane() {
                 insertCharacters("\t")
             }
             KeyCode.BACK_SPACE -> {
-                deleteBackward()
+                deleteBackward(byWord = e.isShortcutDown)
                 e.consume()
             }
             KeyCode.DELETE -> {
-                deleteForward()
+                deleteForward(byWord = e.isShortcutDown)
                 e.consume()
             }
             KeyCode.ENTER -> {
@@ -1505,24 +1542,26 @@ class EditorCanvas : ScrollPane() {
                 e.consume()
             }
             KeyCode.LEFT -> moveHorizontal(e, extend = e.isShiftDown, collapseToStart = true) {
+                preferPreviousLine = false
                 if (e.isShortcutDown) {
                     if (caretChar == 0 && caretPara > 0) {
                         caretPara--
                         caretChar = document.paragraphs[caretPara].text.length
                     } else caretChar = ParagraphFormatting.moveWord(para.text, caretChar, false)
-                } else if (caretChar > 0) caretChar--
+                } else if (caretChar > 0) caretChar = TextBoundaries.previous(para.text, caretChar)
                 else if (caretPara > 0) {
                     caretPara--
                     caretChar = document.paragraphs[caretPara].text.length
                 }
             }
             KeyCode.RIGHT -> moveHorizontal(e, extend = e.isShiftDown, collapseToStart = false) {
+                preferPreviousLine = false
                 if (e.isShortcutDown) {
                     if (caretChar >= para.text.length && caretPara < document.paragraphs.lastIndex) {
                         caretPara++
                         caretChar = 0
                     } else caretChar = ParagraphFormatting.moveWord(para.text, caretChar, true)
-                } else if (caretChar < para.text.length) caretChar++
+                } else if (caretChar < para.text.length) caretChar = TextBoundaries.next(para.text, caretChar)
                 else if (caretPara < document.paragraphs.lastIndex) {
                     caretPara++
                     caretChar = 0
@@ -1533,16 +1572,19 @@ class EditorCanvas : ScrollPane() {
                     caretPara = 0
                     caretChar = 0
                 } else caretChar = currentLine()?.startInParagraph ?: 0
+                preferPreviousLine = false
             }
             KeyCode.END -> moveHorizontal(e, extend = e.isShiftDown, collapseToStart = false) {
                 if (e.isShortcutDown) {
                     caretPara = document.paragraphs.lastIndex.coerceAtLeast(0)
                     caretChar = document.paragraphs.lastOrNull()?.text?.length ?: 0
+                    preferPreviousLine = false
                 } else {
                     val line = currentLine()
                     val host = document.paragraphs.getOrNull(caretPara)
                     caretChar = if (line == null || host == null) host?.text?.length ?: 0
                     else (line.startInParagraph + line.text.length).coerceAtMost(host.text.length)
+                    preferPreviousLine = line != null
                 }
             }
             KeyCode.UP -> moveHorizontal(e, extend = e.isShiftDown, collapseToStart = true) { moveVertical(false) }
@@ -1565,67 +1607,90 @@ class EditorCanvas : ScrollPane() {
         val style = typingRun(para)
         stickX = null
         snapshot()
+        preferPreviousLine = false
         if (hasSel) {
             val at = selStart()
-            document.replaceRange(at, selEnd(), "")
+            val end = selEnd()
+            // Replace selected text atomically so a temporary deletion cannot join two
+            // clusters and move the insertion point before the replacement is made.
             placeCaret(at)
+            val target = document.paragraphs[caretPara]
+            val run = style ?: ParagraphFormatting.styleAt(target, caretChar)
+            document.replaceParts(at, end, listOf(listOf(run.copy(text = text))))
+            placeCaret(at + text.length, 1)
             clearSel()
+        } else {
+            ParagraphFormatting.insertText(para, caretChar, text, style)
+            caretChar = TextBoundaries.ceil(para.text, caretChar + text.length)
         }
-        val target = document.paragraphs.getOrNull(caretPara) ?: return
-        ParagraphFormatting.insertText(target, caretChar, text, style)
-        caretChar += text.length
         relayout()
     }
 
-    private fun deleteBackward() {
+    private fun deleteBackward(byWord: Boolean = false) {
         if (hasSel) {
             replaceRange(selStart(), selEnd(), "")
             return
         }
         val para = document.paragraphs.getOrNull(caretPara) ?: return
-        if (caretChar == 0 && para.firstLineIndentPt > 0.4) {
+        if (!byWord && caretChar == 0 && para.firstLineIndentPt > 0.4) {
             snapshot()
             val step = Guides.gridStepCm * Guides.ptPerCm
             para.firstLineIndentPt = (para.firstLineIndentPt - step).coerceAtLeast(0.0)
             relayout()
             return
         }
-        if (caretChar == 0 && para.leftIndentPt > 0.4) {
+        if (!byWord && caretChar == 0 && para.leftIndentPt > 0.4) {
             changeIndent(false)
             return
         }
+        if (caretChar == 0 && caretPara == 0) return
         snapshot()
+        preferPreviousLine = false
         if (caretChar > 0) {
-            ParagraphFormatting.deleteSpan(para, caretChar - 1, caretChar)
-            caretChar--
-        } else if (caretPara > 0) {
+            val from = if (byWord) ParagraphFormatting.moveWord(para.text, caretChar, false)
+                else TextBoundaries.previous(para.text, caretChar)
+            ParagraphFormatting.deleteSpan(para, from, caretChar)
+            caretChar = TextBoundaries.ceil(para.text, from)
+        } else {
             val prevLen = document.paragraphs[caretPara - 1].text.length
             ParagraphFormatting.mergeNext(document, caretPara - 1)
             caretPara--
-            caretChar = prevLen
+            caretChar = TextBoundaries.ceil(document.paragraphs[caretPara].text, prevLen)
         }
+        stickX = null
         relayout()
     }
 
-    private fun deleteForward() {
+    private fun deleteForward(byWord: Boolean = false) {
         if (hasSel) {
             replaceRange(selStart(), selEnd(), "")
             return
         }
         val para = document.paragraphs.getOrNull(caretPara) ?: return
+        if (caretChar == para.text.length && caretPara == document.paragraphs.lastIndex) return
         snapshot()
-        if (caretChar < para.text.length) ParagraphFormatting.deleteSpan(para, caretChar, caretChar + 1)
-        else if (caretPara < document.paragraphs.lastIndex) ParagraphFormatting.mergeNext(document, caretPara)
+        preferPreviousLine = false
+        if (caretChar < para.text.length) {
+            val to = if (byWord) ParagraphFormatting.moveWord(para.text, caretChar, true)
+                else TextBoundaries.next(para.text, caretChar)
+            ParagraphFormatting.deleteSpan(para, caretChar, to)
+        } else ParagraphFormatting.mergeNext(document, caretPara)
+        caretChar = TextBoundaries.ceil(para.text, caretChar)
+        stickX = null
         relayout()
     }
 
     private fun splitParagraph() {
         snapshot()
+        preferPreviousLine = false
         if (hasSel) {
             val at = selStart()
-            document.replaceRange(at, selEnd(), "")
-            placeCaret(at)
+            document.replaceParts(at, selEnd(), listOf(emptyList(), emptyList()))
+            placeCaret(at + 1, 1)
             clearSel()
+            stickX = null
+            relayout()
+            return
         }
         val para = document.paragraphs.getOrNull(caretPara) ?: return
         caretPara = ParagraphFormatting.splitAtCaret(document, paraIndexSafe(para), caretChar)
@@ -1639,7 +1704,9 @@ class EditorCanvas : ScrollPane() {
     }
 
     private fun moveHorizontal(e: KeyEvent, extend: Boolean, collapseToStart: Boolean, move: () -> Unit) {
-        if (!extend && hasSel) {
+        // Only plain Left/Right collapse an active selection without moving farther.
+        // Home/End and word-navigation shortcuts still perform their requested movement.
+        if (!extend && hasSel && !e.isShortcutDown && (e.code == KeyCode.LEFT || e.code == KeyCode.RIGHT)) {
             placeCaret(if (collapseToStart) selStart() else selEnd())
             clearSel()
             stickX = null
@@ -1657,6 +1724,7 @@ class EditorCanvas : ScrollPane() {
             anchorChar = caretChar
         }
         move()
+        document.paragraphs.getOrNull(caretPara)?.let { caretChar = TextBoundaries.nearest(it.text, caretChar) }
         if (extend) hasSel = offsetOf(anchorPara, anchorChar) != caretOffset()
         finishMove()
         e.consume()
@@ -1669,22 +1737,18 @@ class EditorCanvas : ScrollPane() {
         publishStyle()
     }
 
-    private fun currentLine(): LaidLine? = layout.pages.asSequence()
-        .flatMap { it.lines.asSequence() }
-        .lastOrNull { line ->
-            line.paragraphIndex == caretPara &&
-                caretChar >= line.startInParagraph &&
-                caretChar <= line.startInParagraph + line.text.length
-        }
+    private fun matchesCaret(line: LaidLine) = line.paragraphIndex == caretPara &&
+        caretChar >= line.startInParagraph && caretChar <= line.startInParagraph + line.text.length
+
+    private fun currentLine(): LaidLine? {
+        val lines = layout.pages.asSequence().flatMap { it.lines.asSequence() }.filter(::matchesCaret)
+        return if (preferPreviousLine) lines.firstOrNull() else lines.lastOrNull()
+    }
 
     private fun moveVertical(down: Boolean) {
         val lines = layout.pages.flatMap { it.lines }
         if (lines.isEmpty()) return
-        val index = lines.indexOfLast { line ->
-            line.paragraphIndex == caretPara &&
-                caretChar >= line.startInParagraph &&
-                caretChar <= line.startInParagraph + line.text.length
-        }
+        val index = lines.indexOf(currentLine())
         val x = stickX ?: (caretHit()?.x ?: pageOx())
         stickX = x
         val target = index + if (down) 1 else -1
@@ -1693,7 +1757,7 @@ class EditorCanvas : ScrollPane() {
         val localTarget = x - pageOx() - line.x
         var best = 0
         var bestDist = Double.MAX_VALUE
-        for (i in 0..line.text.length) {
+        for (i in TextBoundaries.offsets(line.text)) {
             val dist = abs(Layout.prefixX(line, i) - line.x - localTarget)
             if (dist < bestDist) {
                 bestDist = dist
@@ -1702,7 +1766,8 @@ class EditorCanvas : ScrollPane() {
         }
         caretPara = line.paragraphIndex
         val host = document.paragraphs.getOrNull(caretPara) ?: return
-        caretChar = (line.startInParagraph + best).coerceIn(0, host.text.length)
+        caretChar = TextBoundaries.nearest(host.text, line.startInParagraph + best)
+        preferPreviousLine = best == line.text.length
     }
 
     private fun typingRun(paragraph: Paragraph): TextRun? {
@@ -1734,7 +1799,7 @@ class EditorCanvas : ScrollPane() {
         pendingColorSet = false
     }
 
-    fun caretPlace(): CaretPlace = Layout.caretPlace(layout, caretPara, caretChar)
+    fun caretPlace(): CaretPlace = Layout.caretPlace(layout, caretPara, caretChar, preferPreviousLine)
 
     fun zoomPercent(): Int = (zoom * 100).roundToInt()
 
@@ -1761,14 +1826,20 @@ class EditorCanvas : ScrollPane() {
         return off
     }
 
-    private fun placeCaret(pos: Int) {
+    /** Locate a UTF-16 offset, snapping away from the interior of a grapheme. */
+    private fun placeCaret(pos: Int, direction: Int = 0) {
+        preferPreviousLine = false
         var left = pos.coerceAtLeast(0)
-        caretPara = 0
-        caretChar = 0
+        caretPara = document.paragraphs.lastIndex.coerceAtLeast(0)
+        caretChar = document.paragraphs.getOrNull(caretPara)?.text?.length ?: 0
         document.paragraphs.forEachIndexed { i, p ->
             if (left <= p.text.length) {
                 caretPara = i
-                caretChar = left
+                caretChar = when {
+                    direction < 0 -> TextBoundaries.floor(p.text, left)
+                    direction > 0 -> TextBoundaries.ceil(p.text, left)
+                    else -> TextBoundaries.nearest(p.text, left)
+                }
                 return
             }
             left -= p.text.length + 1

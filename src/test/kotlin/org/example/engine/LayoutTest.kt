@@ -110,6 +110,38 @@ class LayoutTest {
         )
     }
 
+    @Test
+    fun `wrapping long emoji text never splits grapheme boundaries even across styles`() {
+        val text = "👩‍💻🇳🇱е\u0301😀".repeat(15)
+        val para = Paragraph().also {
+            // Deliberately split a ZWJ sequence across runs, as some rich-format imports do.
+            it.setRuns(listOf(TextRun(text.substring(0, 3), bold = true), TextRun(text.substring(3))))
+        }
+        val doc = page(112.0).also { it.loadBlocks(listOf(para)) }
+        val lines = Layout.build(doc).pages.flatMap { it.lines }
+        assertTrue(lines.size > 1)
+        assertEquals(text, lines.joinToString("") { it.text })
+        val valid = TextBoundaries.offsets(text).toSet()
+        lines.forEach { line ->
+            assertTrue(line.startInParagraph in valid)
+            assertTrue(line.startInParagraph + line.text.length in valid)
+        }
+    }
+
+    @Test
+    fun `justified wrapped spaces stay in the document and inside visual line box`() {
+        val text = List(25) { "слово" }.joinToString("   ")
+        val doc = page(290.0).also { it.loadBlocks(listOf(Paragraph(text, Align.JUSTIFY))) }
+        val lines = Layout.build(doc).pages.flatMap { it.lines }
+        assertEquals(text, lines.joinToString("") { it.text })
+        val justified = lines.filter { it.justify }
+        assertTrue(justified.isNotEmpty())
+        justified.forEach { line ->
+            val end = Layout.spans(line).last().let { it.x + it.width }
+            assertEquals(line.boxRight, end, 1.5)
+        }
+    }
+
     private fun page(width: Double) = Document().also {
         it.pageWidthPt = width
         it.pageHeightPt = 900.0
