@@ -11,12 +11,38 @@ Add-Type -AssemblyName UIAutomationTypes
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
 public static class WizardCapture {
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    private delegate bool EnumWindowsProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc callback, IntPtr l);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern int GetWindowText(IntPtr h, StringBuilder s, int max);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr h, StringBuilder s, int max);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr h);
+    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    public static bool ClickCaption(IntPtr parent, string pattern) {
+        IntPtr found = IntPtr.Zero;
+        EnumChildWindows(parent, delegate(IntPtr h, IntPtr l) {
+            if (!IsWindowVisible(h) || !IsWindowEnabled(h)) return true;
+            StringBuilder name = new StringBuilder(512), kind = new StringBuilder(128);
+            GetWindowText(h, name, name.Capacity);
+            GetClassName(h, kind, kind.Capacity);
+            if (kind.ToString().IndexOf("Button", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                Regex.IsMatch(name.ToString().Replace("&", ""), pattern, RegexOptions.IgnoreCase)) {
+                found = h; return false;
+            }
+            return true;
+        }, IntPtr.Zero);
+        if (found == IntPtr.Zero) return false;
+        SetForegroundWindow(parent);
+        return PostMessage(found, 0x00F5, IntPtr.Zero, IntPtr.Zero); // BM_CLICK
+    }
 }
 '@
 function Find-Wizard($pidBefore) {
@@ -75,6 +101,11 @@ function Invoke-Control($item) {
     if ($item.TryGetCurrentPattern([System.Windows.Automation.LegacyIAccessiblePattern]::Pattern,[ref]$p)) { $p.DoDefaultAction(); return $true }
     return $false
 }
+function Click-WizardControl($process, [string]$pattern, [System.Windows.Automation.ControlType]$type) {
+    $element = Find-Control $process $pattern $type
+    if (Invoke-Control $element) { return $true }
+    return [WizardCapture]::ClickCaption($process.MainWindowHandle,$pattern.Replace('&?',''))
+}
 $personalize = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
 if (-not (Test-Path -LiteralPath $personalize)) { New-Item -Path $personalize -Force | Out-Null }
 $old = (Get-ItemProperty -LiteralPath $personalize -Name AppsUseLightTheme -ErrorAction SilentlyContinue).AppsUseLightTheme
@@ -89,25 +120,28 @@ try {
             try {
                 $wizard = Find-Wizard $before
                 Snapshot $wizard "$mode-$lang-welcome"
-                $next = Find-Control $wizard '^(Next|Далее)' ([System.Windows.Automation.ControlType]::Button)
-                if (Invoke-Control $next) {
+                $button = [System.Windows.Automation.ControlType]::Button
+                $radio = [System.Windows.Automation.ControlType]::RadioButton
+                $nextPattern = '^&?(Next|Далее)'
+                if (-not (Click-WizardControl $wizard $nextPattern $button)) { throw 'Cannot advance from Welcome.' }
+                Start-Sleep -Milliseconds 500
+                Snapshot $wizard "$mode-$lang-license"
+                if (-not (Click-WizardControl $wizard '^&?(I accept|Я принимаю)' $radio)) { throw 'Cannot select license acceptance.' }
+                if (-not (Click-WizardControl $wizard $nextPattern $button)) { throw 'Cannot advance from License.' }
+                Start-Sleep -Milliseconds 500
+                Snapshot $wizard "$mode-$lang-directory"
+                if (-not (Click-WizardControl $wizard $nextPattern $button)) { throw 'Cannot advance from Directory.' }
+                Start-Sleep -Milliseconds 500
+                Snapshot $wizard "$mode-$lang-components-or-tasks"
+                if (Click-WizardControl $wizard $nextPattern $button) {
                     Start-Sleep -Milliseconds 500
-                    Snapshot $wizard "$mode-$lang-license"
-                    $accept = Find-Control $wizard '^(I accept|Я принимаю)' ([System.Windows.Automation.ControlType]::RadioButton)
-                    if ((Invoke-Control $accept) -and (Invoke-Control (Find-Control $wizard '^(Next|Далее)' ([System.Windows.Automation.ControlType]::Button)))) {
-                        Start-Sleep -Milliseconds 500
-                        Snapshot $wizard "$mode-$lang-directory"
-                        if (Invoke-Control (Find-Control $wizard '^(Next|Далее)' ([System.Windows.Automation.ControlType]::Button))) {
-                            Start-Sleep -Milliseconds 500
-                            Snapshot $wizard "$mode-$lang-components"
-                        }
-                    }
+                    Snapshot $wizard "$mode-$lang-tasks-or-ready"
                 }
             } catch {
                 $issues += "$mode/$lang : $($_.Exception.Message)"
                 Write-Warning $issues[-1]
             } finally {
-                # This script never navigates past the component page.
+                # This script never clicks Install; it stops at Tasks/Ready.
                 if ($wizard -and -not $wizard.HasExited) { Stop-Process -Id $wizard.Id -Force -ErrorAction SilentlyContinue }
                 if (-not $launcher.HasExited) { Stop-Process -Id $launcher.Id -Force -ErrorAction SilentlyContinue }
             }
