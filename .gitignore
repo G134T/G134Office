@@ -8,3 +8,6 @@ runtime/
 app/
 *.dll
 prefs.properties
+
+__pycache__/
+*.py[cod]
