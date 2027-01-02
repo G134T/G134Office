@@ -3,6 +3,7 @@ package org.example;
 public class Launcher {
     public static void main(String[] args) {
         WindowsIntegration.initialize();
+        args = WindowsLaunchArguments.recover(args);
         logStartup(args);
         org.example.ui.UiScreen.install();
         try {

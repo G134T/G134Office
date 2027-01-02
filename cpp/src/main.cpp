@@ -13,6 +13,7 @@
 #include <shobjidl.h>
 
 #include "resource.h"
+#include "version.h"
 #include "textutil.hpp"
 
 #include <algorithm>
@@ -90,6 +91,20 @@ int g_frameH = 680;
 bool g_hasFrame = false;
 
 enum class OpenResult { Opened, Declined, Failed };
+
+// The marker is present only in the independently packaged MSIX Lite payload.
+bool isMicrosoftStoreBuild()
+{
+    std::vector<wchar_t> path(32768);
+    DWORD n = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+    if (n == 0 || n >= path.size()) return false;
+    std::wstring marker(path.data(), n);
+    auto slash = marker.find_last_of(L"\\/");
+    if (slash == std::wstring::npos) return false;
+    marker = marker.substr(0, slash + 1) + L"store-channel.marker";
+    auto attributes = GetFileAttributesW(marker.c_str());
+    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
 
 std::wstring fileName()
 {
@@ -920,7 +935,7 @@ void buildMenu(HWND window)
     AppendMenuW(view, MF_STRING, ID_DARK, L"Тёмная тема");
 
     HMENU help = CreatePopupMenu();
-    AppendMenuW(help, MF_STRING, ID_UPDATES, L"Проверить обновления...");
+    AppendMenuW(help, MF_STRING, ID_UPDATES, isMicrosoftStoreBuild() ? L"Обновления Microsoft Store..." : L"Проверить обновления...");
     AppendMenuW(help, MF_STRING, ID_ABOUT, L"О программе");
 
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(file), L"Файл");
@@ -1096,6 +1111,10 @@ LRESULT CALLBACK proc(HWND window, UINT msg, WPARAM wparam, LPARAM lparam)
         case ID_ENC_UTF16BE: setEncoding(TextEncoding::Utf16Be); return 0;
         case ID_ENC_1251: setEncoding(TextEncoding::Windows1251); return 0;
         case ID_UPDATES: {
+            if (isMicrosoftStoreBuild()) {
+                MessageBoxW(window, L"Откройте Microsoft Store для проверки обновлений. Эта редакция не использует EXE-установщики с GitHub.", L"Microsoft Store", MB_OK | MB_ICONINFORMATION);
+                return 0;
+            }
             std::vector<wchar_t> path(32768);
             DWORD n = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
             if (n > 0 && n < path.size()) {
@@ -1114,7 +1133,7 @@ LRESULT CALLBACK proc(HWND window, UINT msg, WPARAM wparam, LPARAM lparam)
         case ID_ABOUT:
             MessageBoxW(
                 window,
-                L"G134Office Lite 0.2\n\nТекстовый редактор Windows без JVM и JavaFX.\nUTF-8, UTF-8 с BOM, UTF-16 и Windows-1251, поиск и замена, перенос строк.\n\nДокументы docx и pdf открывает отдельное приложение G134Office.\nhttps://github.com/G134T/G134Office",
+                L"G134Office Lite " G134OFFICE_VERSION_WIDE L"\n\nТекстовый редактор Windows без JVM и JavaFX.\nUTF-8, UTF-8 с BOM, UTF-16 и Windows-1251, поиск и замена, перенос строк.\n\nДокументы docx и pdf открывает отдельное приложение G134Office.\nhttps://github.com/G134T/G134Office",
                 L"О программе",
                 MB_OK | MB_ICONINFORMATION);
             return 0;

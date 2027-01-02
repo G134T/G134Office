@@ -24,6 +24,7 @@ import javafx.stage.Stage
 import javafx.stage.WindowEvent
 import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException
 import org.example.StartupFiles
+import org.example.DistributionChannel
 import org.example.document.DocumentFormats
 import org.example.document.DocumentSession
 import org.example.document.PdfWorkspace
@@ -1312,6 +1313,14 @@ class MainWindow(private val stage: Stage) {
     }
 
     private fun checkUpdates() {
+        if (DistributionChannel.isMicrosoftStore()) {
+            themed(Alert(Alert.AlertType.INFORMATION).apply {
+                title = "Microsoft Store"
+                headerText = "Обновления через Microsoft Store"
+                contentText = "Откройте Microsoft Store → Загрузки и обновления. Эта редакция не использует EXE-установщики с GitHub."
+            }).showAndWait()
+            return
+        }
         val updater = File(System.getProperty("java.home")).parentFile?.resolve("G134OfficeUpdater.exe")
         if (updater?.isFile == true) {
             runCatching { ProcessBuilder(updater.absolutePath, "--full").start() }

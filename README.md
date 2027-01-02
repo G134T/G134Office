@@ -105,6 +105,10 @@ https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/code-si
 Сайт Фикбука начинает загружаться только при открытии режима ФФ.
 
 
+## Microsoft Store (MSIX)
+
+Full и Lite готовятся как отдельные пакеты MSIX. Инструкция по сборке, тестированию и получению идентичностей Partner Center: [Microsoft Store](docs/MICROSOFT_STORE.md). Разработка MSIX не заменяет обычные EXE-установщики GitHub.
+
 ## Шина ИИ для разработки
 
 [AI Bus](docs/AI_BUS.md) — локальная координация задач Codex, Grok, Claude Code, Gemini CLI и Мультитула DISRUPT: очередь, области работы, статусы, сообщения и передача задач. [Подключение Мультитула через MCP](docs/MULTITOOL_MCP.md).
