@@ -7,6 +7,7 @@ import javafx.scene.input.KeyCode
 import javafx.scene.input.KeyEvent
 import javafx.scene.input.MouseButton
 import javafx.scene.input.MouseEvent
+import javafx.scene.input.ScrollEvent
 import javafx.scene.layout.Pane
 import javafx.scene.layout.StackPane
 import org.junit.jupiter.api.Test
@@ -71,6 +72,55 @@ class EditorViewportTest {
         assertEquals(editor.plainText().lastIndexOf('\n') + 1, editor.caretOffset())
         editor.fireEvent(KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.RIGHT, true, false, false, false))
         assertEquals(1, editor.selectedRange()!!.count())
+    }
+
+    @Test
+    fun `wheel scroll moves in pixels without moving the caret or snapping back`() = onFx {
+        val editor = EditorCanvas()
+        val root = StackPane(editor)
+        Scene(root, 800.0, 600.0)
+        root.applyCss()
+        root.layout()
+        editor.loadDocument(longDocument())
+        root.layout()
+        val caret = editor.caretOffset()
+        fun wheel(delta: Double) {
+            canvas(editor).fireEvent(ScrollEvent(ScrollEvent.SCROLL,
+                40.0, 40.0, 40.0, 40.0, false, false, false, false, false, false,
+                0.0, delta, 0.0, delta, ScrollEvent.HorizontalTextScrollUnits.NONE, 0.0,
+                ScrollEvent.VerticalTextScrollUnits.NONE, 0.0, 0, null))
+            root.layout()
+        }
+        wheel(-120.0)
+        val y = canvas(editor).layoutY
+        assertEquals(120.0, y, 2.0)
+        wheel(-120.0)
+        assertEquals(y + 120.0, canvas(editor).layoutY, 2.0)
+        assertEquals(caret, editor.caretOffset())
+        wheel(120.0)
+        assertEquals(y, canvas(editor).layoutY, 2.0)
+        assertEquals(caret, editor.caretOffset())
+    }
+
+    @Test
+    fun `typing and paragraph breaks keep the current page visible`() = onFx {
+        val editor = EditorCanvas()
+        val root = StackPane(editor)
+        Scene(root, 800.0, 600.0)
+        root.applyCss()
+        root.layout()
+        editor.loadDocument(longDocument())
+        editor.fireEvent(KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.END, false, true, false, false))
+        root.layout()
+        val original = editor.plainText()
+        val y = canvas(editor).layoutY
+        editor.fireEvent(KeyEvent(KeyEvent.KEY_TYPED, "Я", "", KeyCode.UNDEFINED, false, false, false, false))
+        editor.fireEvent(KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.ENTER, false, false, false, false))
+        root.layout()
+        assertEquals(original + "Я\n", editor.plainText())
+        assertTrue(canvas(editor).layoutY >= y - 40.0, "Editing must not jump to a previous page")
+        editor.fireEvent(KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.BACK_SPACE, false, false, false, false))
+        assertEquals(original + "Я", editor.plainText())
     }
 
     private fun longDocument() = Document().also { doc ->

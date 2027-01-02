@@ -5,6 +5,7 @@ import javafx.scene.text.FontPosture
 import javafx.scene.text.FontWeight
 import javafx.scene.text.Text
 import kotlin.math.floor
+import java.util.IdentityHashMap
 
 data class LaidLine(
     val text: String,
@@ -93,7 +94,37 @@ object Layout {
         return CaretPlace(page, pages, line.coerceAtLeast(1), column)
     }
 
-    fun build(doc: Document): LayoutResult {
+    /** One cache per editor. Paragraph identities survive ordinary typing; pagination
+     * is still rebuilt so page breaks, objects and keep rules never use stale positions. */
+    class ParagraphCache {
+        private data class Key(
+            val text: String, val runs: List<TextRun>, val align: Align,
+            val family: String, val size: Double, val bold: Boolean,
+            val left: Double, val right: Double, val first: Double, val spacing: Double,
+            val margin: Double, val width: Double
+        )
+        private data class Entry(val key: Key, val lines: List<LaidLine>)
+        private val entries = IdentityHashMap<Paragraph, Entry>()
+
+        internal fun retain(doc: Document) {
+            val live = java.util.Collections.newSetFromMap(IdentityHashMap<Paragraph, Boolean>())
+            live.addAll(doc.paragraphs)
+            entries.keys.retainAll(live)
+        }
+
+        internal fun lines(para: Paragraph, index: Int, margin: Double, width: Double): List<LaidLine> {
+            val key = Key(para.text, para.runs.toList(), para.align, para.fontFamily,
+                para.fontSize, para.bold, para.leftIndentPt, para.rightIndentPt,
+                para.firstLineIndentPt, para.lineSpacing, margin, width)
+            val previous = entries[para]
+            val rows = if (previous != null && previous.key == key) previous.lines
+            else paragraphLines(para, 0, margin, width).also { entries[para] = Entry(key, it) }
+            return if (index == 0) rows else rows.map { it.copy(paragraphIndex = index) }
+        }
+    }
+
+    fun build(doc: Document, cache: ParagraphCache? = null): LayoutResult {
+        cache?.retain(doc)
         val contentW = (doc.pageWidthPt - doc.marginLeftPt - doc.marginRightPt).coerceAtLeast(40.0)
         val pages = mutableListOf<MutableList<LaidLine>>()
         val objectPages = mutableListOf<MutableList<LaidObject>>()
@@ -143,13 +174,15 @@ object Layout {
             val para = block as Paragraph
             if (para.pageBreakBefore && (pageLines.isNotEmpty() || pageObjects.isNotEmpty())) flushPage()
             y += para.spacingBeforePt.coerceAtLeast(0.0)
-            val built = paragraphLines(para, pIndex, doc.marginLeftPt, contentW)
+            val built = cache?.lines(para, pIndex, doc.marginLeftPt, contentW)
+                ?: paragraphLines(para, pIndex, doc.marginLeftPt, contentW)
             val paragraphHeight = built.sumOf { it.height }
             val pageBottom = doc.pageHeightPt - doc.marginBottomPt
             val nextParagraph = doc.blocks.getOrNull(blockIndex + 1) as? Paragraph
             val nextHeight = if (para.keepWithNext && nextParagraph != null) {
                 nextParagraph.spacingBeforePt.coerceAtLeast(0.0) +
-                    paragraphLines(nextParagraph, pIndex + 1, doc.marginLeftPt, contentW).sumOf { it.height }
+                    (cache?.lines(nextParagraph, pIndex + 1, doc.marginLeftPt, contentW)
+                        ?: paragraphLines(nextParagraph, pIndex + 1, doc.marginLeftPt, contentW)).sumOf { it.height }
             } else 0.0
             val keepGroupHeight = paragraphHeight + nextHeight + para.spacingAfterPt.coerceAtLeast(0.0)
             if (para.keepWithNext && nextParagraph != null && keepGroupHeight <= pageBottom - doc.marginTopPt &&
@@ -295,6 +328,7 @@ object Layout {
         val lines = mutableListOf<MutableList<Atom>>()
         var current = mutableListOf<Atom>()
         var lineIndex = 0
+        var currentWidth = 0.0
         fun metrics(index: Int): Pair<Double, Double> {
             val first = firstSegment && index == 0
             val origin = (if (first) left + para.firstLineIndentPt else left).coerceAtLeast(4.0)
@@ -304,11 +338,17 @@ object Layout {
             if (current.isEmpty()) return
             lines += current
             current = mutableListOf()
+            currentWidth = 0.0
             lineIndex++
+        }
+        fun append(atom: Atom) {
+            val (origin, _) = metrics(lineIndex)
+            currentWidth += atomWidth(atom, origin + currentWidth, marginLeft, para)
+            current += atom
         }
         fun fits(atom: Atom): Boolean {
             val (origin, box) = metrics(lineIndex)
-            val startX = if (current.isEmpty()) origin else origin + widthOf(current, origin, marginLeft, para)
+            val startX = origin + currentWidth
             if (atom.kind == Kind.SPACE && current.isNotEmpty()) return true
             val width = atomWidth(atom, startX, marginLeft, para)
             if (current.isEmpty()) return atom.text.length <= 1 || width <= box + 0.4
@@ -328,11 +368,11 @@ object Layout {
                     val to = minOf(end, graphemeOffsets.getOrElse(boundary) { end })
                     val piece = atom.copy(text = atom.text.substring(from - atom.start, to - atom.start), start = from)
                     if (!fits(piece) && current.isNotEmpty() && canBreak(from)) flush()
-                    current += piece
+                    append(piece)
                     from = to
                     boundary++
                 }
-            } else current += atom
+            } else append(atom)
         }
         if (current.isNotEmpty() || lines.isEmpty()) lines += current
         return lines.mapIndexed { index, atoms ->

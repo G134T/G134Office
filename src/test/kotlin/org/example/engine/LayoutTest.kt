@@ -142,6 +142,30 @@ class LayoutTest {
         }
     }
 
+    @Test
+    fun `cached paragraph layout matches full layout after edits and geometry changes`() {
+        val doc = page(280.0)
+        val first = Paragraph("Первый\t" + "длинная строка ".repeat(30))
+        val second = Paragraph("Второй абзац")
+        doc.loadBlocks(listOf(first, second))
+        val cache = Layout.ParagraphCache()
+        fun verify() = assertEquals(Layout.build(doc), Layout.build(doc, cache))
+        verify()
+        verify()
+        first.text += " ещё слово"
+        verify()
+        second.setRuns(listOf(TextRun("Новый текст", fontSize = 21.0, bold = true)))
+        verify()
+        first.firstLineIndentPt = 25.0
+        first.keepWithNext = true
+        doc.marginRightPt = 44.0
+        verify()
+        doc.insertParagraph(0, Paragraph("Добавлено"))
+        verify()
+        doc.paragraphs.removeAt(1)
+        verify()
+    }
+
     private fun page(width: Double) = Document().also {
         it.pageWidthPt = width
         it.pageHeightPt = 900.0
