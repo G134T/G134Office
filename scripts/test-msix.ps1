@@ -148,7 +148,7 @@ try {
         $deadline = (Get-Date).AddSeconds(90)
         $opened = $false
         $process = $null
-        Write-Host "Activated $edition: PID=$processId; runner session=$((Get-Process -Id $PID).SessionId); interactive=$([Environment]::UserInteractive)"
+        Write-Host "Activated ${edition}: PID=$processId; runner session=$((Get-Process -Id $PID).SessionId); interactive=$([Environment]::UserInteractive)"
         do {
             $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
             if ($null -eq $process) { break }
