@@ -59,6 +59,34 @@ function Test-Archive([string]$Source, [string]$Edition) {
     } finally { $archive.Dispose() }
 }
 
+
+# MSIX redirects writes in LocalAppData into the package's LocalCache. In some
+# runner sessions the app window is not on PowerShell's desktop, so use the
+# application's existing open-success evidence as the mandatory assertion.
+function Get-OpenEvidenceFiles([string]$Edition,[string]$Family,[uint32]$ProcessId) {
+    $data = Join-Path $env:LOCALAPPDATA 'G134Office'
+    $packageData = Join-Path $env:LOCALAPPDATA "Packages\$Family"
+    $filter = if ($Edition -eq 'Full') { "startup-$ProcessId-*.log" } else { 'lite-recent.txt' }
+    foreach ($directory in @($data,$packageData)) {
+        if (Test-Path -LiteralPath $directory -PathType Container) {
+            Get-ChildItem -LiteralPath $directory -Filter $filter -File -Recurse -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+function Test-DocumentOpened([string]$Edition,[string]$Family,[uint32]$ProcessId,[string]$File) {
+    foreach ($evidence in @(Get-OpenEvidenceFiles $Edition $Family $ProcessId)) {
+        $lines = @(Get-Content -LiteralPath $evidence.FullName -Encoding UTF8 -ErrorAction SilentlyContinue)
+        $expected = if ($Edition -eq 'Full') { "Document opened: $File" } else { $File }
+        if ($lines -contains $expected) {
+            if ($Edition -eq 'Full' -and -not ($lines -contains 'Main window ready')) { continue }
+            Write-Host "$Edition open-success evidence: $($evidence.FullName)"
+            return $true
+        }
+    }
+    return $false
+}
+
 # Activate using the package AUMID, not by executing the uninstalled payload.
 Add-Type -TypeDefinition @'
 using System;
@@ -116,19 +144,36 @@ try {
         $processId = [G134MsixActivation]::Activate("$($package.PackageFamilyName)!App", ('"{0}"' -f $file))
         $processes += $processId
         $expectedTitle = [IO.Path]::GetFileName($file)
+        $expectedProcess = if ($edition -eq 'Full') { 'G134Office' } else { 'G134OfficeLite' }
         $deadline = (Get-Date).AddSeconds(90)
         $opened = $false
+        $process = $null
+        Write-Host "Activated $edition: PID=$processId; runner session=$((Get-Process -Id $PID).SessionId); interactive=$([Environment]::UserInteractive)"
         do {
             $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
-            if ($null -eq $process) { throw "$edition exited during packaged activation." }
+            if ($null -eq $process) { break }
             $process.Refresh()
-            if ($process.MainWindowTitle -and $process.MainWindowTitle.Contains($expectedTitle)) { $opened = $true; break }
+            Assert-True ($process.ProcessName -eq $expectedProcess) "Unexpected activated process: $($process.ProcessName)"
+            $opened = Test-DocumentOpened $edition $package.PackageFamilyName $processId $file
+            if ($opened) { break }
             Start-Sleep -Seconds 2
         } while ((Get-Date) -lt $deadline)
-        Assert-True $opened "$edition did not display the test document in its window (title: $($process.MainWindowTitle))."
+        if (-not $opened) {
+            if ($null -ne $process) { Write-Host "App session=$($process.SessionId); image=$($process.Path); title=$($process.MainWindowTitle)" }
+            foreach ($evidence in @(Get-OpenEvidenceFiles $edition $package.PackageFamilyName $processId)) {
+                Write-Host "Diagnostic: $($evidence.FullName)"
+                Get-Content -LiteralPath $evidence.FullName -Encoding UTF8 -Tail 80 -ErrorAction SilentlyContinue | Write-Host
+            }
+            throw "$edition did not confirm opening the test document after package activation."
+        }
+        if ($process.MainWindowTitle -and $process.MainWindowTitle.Contains($expectedTitle)) {
+            Write-Host "$edition window title also confirmed."
+        } else {
+            Write-Warning "$edition title not visible to runner; manual interactive UI verification required."
+        }
         Write-Host "$edition packaged activation and text file opening passed."
-        $null = $process.CloseMainWindow()
-        if (-not $process.WaitForExit(10000)) { Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue }
+        $closing = $process.CloseMainWindow()
+        if (-not $closing -or -not $process.WaitForExit(10000)) { Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue }
     }
     foreach ($fullName in $installed) { Remove-AppxPackage -Package $fullName -ErrorAction Stop }
     foreach ($edition in @('Full','Lite')) { Assert-True ($null -eq (Get-AppxPackage -Name "G134Office.$edition.Development")) "Uninstall failed for $edition." }

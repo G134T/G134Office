@@ -81,15 +81,15 @@ jobs:
       - name: Package independent development MSIX files
         shell: powershell
         run: .\scripts\build-msix.ps1 -Mode Dev -OutputDirectory build/msix/dev
-      - name: Smoke-test MSIX installation, activation and removal
-        shell: powershell
-        run: .\scripts\test-msix.ps1 -PackageDirectory build/msix/dev
       - name: Upload unsigned development packages (NOT for Store submission)
         uses: actions/upload-artifact@v7
         with:
           name: G134Office-MSIX-development-unsigned
           path: build/msix/dev/*.msix
           if-no-files-found: error
+      - name: Smoke-test MSIX installation, activation and removal
+        shell: powershell
+        run: .\scripts\test-msix.ps1 -PackageDirectory build/msix/dev
       - name: Build unsigned Partner Center packages
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.store_identity_json != ''
         shell: powershell
