@@ -137,46 +137,81 @@ try {
     }
     # Both products must be installed side by side, with separate identities.
     Assert-True ($installed.Count -eq 2) 'Expected two independently registered editions.'
+    $failures = @()
     foreach ($edition in @('Full','Lite')) {
+        $editionProcesses = @()
         $package = Get-AppxPackage -Name "G134Office.$edition.Development"
         $file = Join-Path $root ("G134Office $edition " + [char]0x0442 + [char]0x0435 + [char]0x0441 + [char]0x0442 + '.txt')
         [IO.File]::WriteAllText($file, 'MSIX package activation test', [Text.UTF8Encoding]::new($false))
-        $processId = [G134MsixActivation]::Activate("$($package.PackageFamilyName)!App", ('"{0}"' -f $file))
-        $processes += $processId
-        $expectedTitle = [IO.Path]::GetFileName($file)
-        $expectedProcess = if ($edition -eq 'Full') { 'G134Office' } else { 'G134OfficeLite' }
-        $deadline = (Get-Date).AddSeconds(90)
-        $opened = $false
-        $process = $null
-        Write-Host "Activated ${edition}: PID=$processId; runner session=$((Get-Process -Id $PID).SessionId); interactive=$([Environment]::UserInteractive)"
-        do {
-            $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
-            if ($null -eq $process) { break }
-            $process.Refresh()
-            Assert-True ($process.ProcessName -eq $expectedProcess) "Unexpected activated process: $($process.ProcessName)"
-            $opened = Test-DocumentOpened $edition $package.PackageFamilyName $processId $file
-            if ($opened) { break }
-            Start-Sleep -Seconds 2
-        } while ((Get-Date) -lt $deadline)
-        if (-not $opened) {
-            if ($null -ne $process) { Write-Host "App session=$($process.SessionId); image=$($process.Path); title=$($process.MainWindowTitle)" }
-            foreach ($evidence in @(Get-OpenEvidenceFiles $edition $package.PackageFamilyName $processId)) {
-                Write-Host "Diagnostic: $($evidence.FullName)"
-                Get-Content -LiteralPath $evidence.FullName -Encoding UTF8 -Tail 80 -ErrorAction SilentlyContinue | Write-Host
+        try {
+            $processId = [G134MsixActivation]::Activate("$($package.PackageFamilyName)!App", ('"{0}"' -f $file))
+            $editionProcesses += $processId
+            $processes += $processId
+            $expectedTitle = [IO.Path]::GetFileName($file)
+            $expectedProcess = if ($edition -eq 'Full') { 'G134Office' } else { 'G134OfficeLite' }
+            $expectedImage = Join-Path $package.InstallLocation ($expectedProcess + '.exe')
+            $deadline = (Get-Date).AddSeconds(90)
+            $opened = $false
+            $process = $null
+            Write-Host "Activated ${edition}: PID=$processId; runner session=$((Get-Process -Id $PID).SessionId); interactive=$([Environment]::UserInteractive)"
+            do {
+                # jpackage's Windows launcher can start a second copy of its own
+                # executable, holding the first process alive with no main window.
+                # Follow only its own child with the exact installed image path.
+                if ($edition -eq 'Full') {
+                    $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $processId" -ErrorAction SilentlyContinue)
+                    foreach ($child in $children) {
+                        if ($child.ExecutablePath -eq $expectedImage -and $editionProcesses -notcontains $child.ProcessId) {
+                            $editionProcesses += $child.ProcessId
+                            $processes += $child.ProcessId
+                            Write-Host "Found packaged JVM launcher child: $($child.ProcessId)"
+                        }
+                    }
+                }
+                foreach ($candidateId in $editionProcesses) {
+                    $candidate = Get-Process -Id $candidateId -ErrorAction SilentlyContinue
+                    if ($null -eq $candidate) { continue }
+                    $candidate.Refresh()
+                    Assert-True ($candidate.ProcessName -eq $expectedProcess -and $candidate.Path -eq $expectedImage) "Unexpected activated process: $($candidate.Path)"
+                    if (Test-DocumentOpened $edition $package.PackageFamilyName $candidateId $file) {
+                        $process = $candidate
+                        $opened = $true
+                        break
+                    }
+                }
+                if ($opened) { break }
+                Start-Sleep -Seconds 2
+            } while ((Get-Date) -lt $deadline)
+            if (-not $opened) {
+                foreach ($candidateId in $editionProcesses) {
+                    $candidate = Get-Process -Id $candidateId -ErrorAction SilentlyContinue
+                    if ($null -ne $candidate) { Write-Host "PID=$candidateId; app session=$($candidate.SessionId); image=$($candidate.Path); title=$($candidate.MainWindowTitle)" }
+                    foreach ($evidence in @(Get-OpenEvidenceFiles $edition $package.PackageFamilyName $candidateId)) {
+                        Write-Host "Diagnostic: $($evidence.FullName)"
+                        Get-Content -LiteralPath $evidence.FullName -Encoding UTF8 -Tail 80 -ErrorAction SilentlyContinue | Write-Host
+                    }
+                }
+                throw "$edition did not confirm opening the test document after package activation."
             }
-            throw "$edition did not confirm opening the test document after package activation."
+            if ($process.MainWindowTitle -and $process.MainWindowTitle.Contains($expectedTitle)) {
+                Write-Host "$edition window title also confirmed."
+            } else {
+                Write-Warning "$edition title not visible to runner; manual interactive UI verification required."
+            }
+            Write-Host "$edition packaged activation and text file opening passed."
+            $closing = $process.CloseMainWindow()
+            if ($closing) { $null = $process.WaitForExit(10000) }
+        } catch {
+            $failures += "$edition - $($_.Exception.Message)"
+            Write-Warning $failures[-1]
+        } finally {
+            foreach ($candidateId in $editionProcesses) { Stop-Process -Id $candidateId -Force -ErrorAction SilentlyContinue }
         }
-        if ($process.MainWindowTitle -and $process.MainWindowTitle.Contains($expectedTitle)) {
-            Write-Host "$edition window title also confirmed."
-        } else {
-            Write-Warning "$edition title not visible to runner; manual interactive UI verification required."
-        }
-        Write-Host "$edition packaged activation and text file opening passed."
-        $closing = $process.CloseMainWindow()
-        if (-not $closing -or -not $process.WaitForExit(10000)) { Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue }
     }
     foreach ($fullName in $installed) { Remove-AppxPackage -Package $fullName -ErrorAction Stop }
     foreach ($edition in @('Full','Lite')) { Assert-True ($null -eq (Get-AppxPackage -Name "G134Office.$edition.Development")) "Uninstall failed for $edition." }
+    Write-Host 'Both MSIX packages uninstalled.'
+    if ($failures.Count -gt 0) { throw ('Packaged activation checks failed: ' + ($failures -join '; ')) }
     Write-Host 'Both MSIX packages passed registration, independent installation, activation, opening a text file and uninstallation.'
 } finally {
     foreach ($processId in $processes) { Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue }
