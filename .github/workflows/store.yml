@@ -1,0 +1,109 @@
+name: Build Microsoft Store MSIX
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'store/**'
+      - 'scripts/build-msix.ps1'
+      - 'scripts/test-msix.ps1'
+      - 'src/**'
+      - 'cpp/**'
+      - 'build.gradle.kts'
+      - 'version.txt'
+      - 'g134.ico'
+      - 'LICENSE'
+      - 'NOTICE'
+      - '.github/workflows/store.yml'
+  pull_request:
+    paths:
+      - 'store/**'
+      - 'scripts/build-msix.ps1'
+      - 'scripts/test-msix.ps1'
+      - 'src/**'
+      - 'cpp/**'
+      - 'build.gradle.kts'
+      - 'version.txt'
+      - 'g134.ico'
+      - '.github/workflows/store.yml'
+  workflow_dispatch:
+    inputs:
+      store_identity_json:
+        description: 'Optional: exact Full/Lite Product identity JSON from Partner Center (non-secret). Empty builds development packages only.'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  msix:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v6
+        with:
+          distribution: liberica
+          java-version: '26'
+          java-package: jdk
+      - name: Require JDK JMODs
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $javaHome = $env:JAVA_HOME
+          if ($javaHome -match '\+') {
+            $dest = 'C:\jdk-26'
+            if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
+            New-Item -ItemType Directory -Path $dest | Out-Null
+            & robocopy $javaHome $dest /E /NFL /NDL /NJH /NJS /NC /NS | Out-Null
+            if ($LASTEXITCODE -ge 8) { throw "Could not copy JDK to $dest" }
+            $global:LASTEXITCODE = 0
+            $javaHome = $dest
+            "JAVA_HOME=$javaHome" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            "$javaHome\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $javaHome 'jmods\java.base.jmod'))) { throw 'JDK JMODs missing' }
+          $normalized = $javaHome.Replace('\','/')
+          [IO.File]::AppendAllText((Join-Path (Get-Location) 'gradle.properties'), "`r`norg.gradle.java.installations.auto-detect=false`r`norg.gradle.java.installations.auto-download=false`r`norg.gradle.java.installations.paths=$normalized`r`n")
+          exit 0
+      - name: Build and test Store Full app image
+        shell: cmd
+        run: .\gradlew.bat -PstoreBuild=true release --no-daemon
+      - name: Build native Lite editor and run tests
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\cpp\build-lite.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Lite build failed' }
+          & .\cpp\build\Release\lite_tests.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Lite tests failed' }
+      - name: Package independent development MSIX files
+        shell: powershell
+        run: .\scripts\build-msix.ps1 -Mode Dev -OutputDirectory build/msix/dev
+      - name: Smoke-test MSIX installation, activation and removal
+        shell: powershell
+        run: .\scripts\test-msix.ps1 -PackageDirectory build/msix/dev
+      - name: Upload unsigned development packages (NOT for Store submission)
+        uses: actions/upload-artifact@v7
+        with:
+          name: G134Office-MSIX-development-unsigned
+          path: build/msix/dev/*.msix
+          if-no-files-found: error
+      - name: Build unsigned Partner Center packages
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.store_identity_json != ''
+        shell: powershell
+        env:
+          STORE_IDENTITY_JSON: ${{ inputs.store_identity_json }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $identityPath = Join-Path $env:RUNNER_TEMP 'g134office-store-identity.json'
+          [IO.File]::WriteAllText($identityPath,$env:STORE_IDENTITY_JSON,[Text.UTF8Encoding]::new($false))
+          .\scripts\build-msix.ps1 -Mode Store -IdentityFile $identityPath -OutputDirectory build/msix/store
+      - name: Upload unsigned Store-submission packages
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.store_identity_json != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: G134Office-MSIX-Partner-Center-submission
+          path: build/msix/store/*.msix
+          if-no-files-found: error

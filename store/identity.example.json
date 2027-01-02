@@ -1,0 +1,14 @@
+{
+  "Full": {
+    "Name": "PASTE_FULL_PACKAGE_IDENTITY_NAME",
+    "Publisher": "PASTE_FULL_PACKAGE_IDENTITY_PUBLISHER",
+    "PublisherDisplayName": "PASTE_FULL_PUBLISHER_DISPLAY_NAME",
+    "DisplayName": "PASTE_FULL_RESERVED_DISPLAY_NAME"
+  },
+  "Lite": {
+    "Name": "PASTE_LITE_PACKAGE_IDENTITY_NAME",
+    "Publisher": "PASTE_LITE_PACKAGE_IDENTITY_PUBLISHER",
+    "PublisherDisplayName": "PASTE_LITE_PUBLISHER_DISPLAY_NAME",
+    "DisplayName": "PASTE_LITE_RESERVED_DISPLAY_NAME"
+  }
+}

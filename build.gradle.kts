@@ -1,5 +1,6 @@
 import org.gradle.api.tasks.Sync
 import org.gradle.jvm.application.tasks.CreateStartScripts
+import org.gradle.language.jvm.tasks.ProcessResources
 import org.gradle.jvm.toolchain.JavaLanguageVersion
 import java.io.File
 import java.net.URI
@@ -15,6 +16,8 @@ plugins {
 
 group = "org.example"
 version = file("version.txt").readText().trim().also { require(it.matches(Regex("""\d+\.\d+\.\d+"""))) }
+
+val storeBuild = providers.gradleProperty("storeBuild").map { it.toBooleanStrict() }.orElse(false)
 
 val javafxVersion = "26.0.2"
 val javafxSdkUrl = "https://download2.gluonhq.com/openjfx/$javafxVersion/openjfx-${javafxVersion}_windows-x64_bin-sdk.zip"
@@ -70,6 +73,16 @@ fun downloadVerified(url: String, destination: File, expectedSha256: String) {
 
 kotlin {
     jvmToolchain(26)
+    sourceSets.named("main") {
+        kotlin.srcDir(if (storeBuild.get()) "store/full-source" else "src/desktop/kotlin")
+    }
+    sourceSets.named("test") {
+        kotlin.srcDir(if (storeBuild.get()) "store/full-tests" else "src/desktopTest/kotlin")
+    }
+}
+
+tasks.named<ProcessResources>("processResources") {
+    if (storeBuild.get()) from("store/full-resources")
 }
 
 java {
@@ -277,6 +290,7 @@ val packageApp = tasks.register("packageApp") {
     inputs.dir(applicationInputDir)
     inputs.dir(javafxRuntimeDir)
     inputs.file(iconFile)
+    inputs.property("storeBuild", storeBuild)
     outputs.dir(destDir)
     doLast {
         require(iconFile.exists()) {

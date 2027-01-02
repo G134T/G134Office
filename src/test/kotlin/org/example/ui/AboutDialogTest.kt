@@ -22,7 +22,7 @@ class AboutDialogTest {
     fun `update checks releases separately from the project link without accepting the dialog`() = onFx {
         var opened = 0
         var checked = 0
-        val dialog = AboutDialog.create(null, Theme.pack(AppTheme.LIGHT), { opened++ }, { checked++ })
+        val dialog = AboutDialog.create(null, Theme.pack(AppTheme.LIGHT), { opened++ }, { checked++ }, storeBuild = false)
         val update = dialog.dialogPane.lookupButton(dialog.dialogPane.buttonTypes.first()) as Button
         val github = dialog.dialogPane.content.lookup("#about-github") as Hyperlink
 
@@ -41,7 +41,7 @@ class AboutDialogTest {
 
     @Test
     fun `about preserves supported formats limitations and manual update instructions`() = onFx {
-        val dialog = AboutDialog.create(null, Theme.pack(AppTheme.DARK), {}, {})
+        val dialog = AboutDialog.create(null, Theme.pack(AppTheme.DARK), {}, {}, storeBuild = false)
         val text = labels(dialog.dialogPane.content as Parent).joinToString("\n") { it.text }
 
         for (required in listOf("G134Office", "DOCX", "DOCM", "DOTX", "ODT", "OTT", "RTF", "HTML",
@@ -59,7 +59,7 @@ class AboutDialogTest {
     fun `details scroll while update stays visible in light dark and small layouts`() = onFx {
         for (theme in listOf(AppTheme.LIGHT, AppTheme.DARK)) {
             for ((width, height) in listOf(620.0 to 650.0, 400.0 to 460.0)) {
-                val dialog = AboutDialog.create(null, Theme.pack(theme), {}, {})
+                val dialog = AboutDialog.create(null, Theme.pack(theme), {}, {}, storeBuild = false)
                 val pane = dialog.dialogPane
                 dialog.dialogPane = DialogPane()
                 pane.minHeight = height
@@ -84,6 +84,19 @@ class AboutDialogTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun `store about uses store updates instead of separate installer`() = onFx {
+        var checked = 0
+        val dialog = AboutDialog.create(null, Theme.pack(AppTheme.LIGHT), {}, { checked++ }, storeBuild = true)
+        val update = dialog.dialogPane.lookupButton(dialog.dialogPane.buttonTypes.first()) as Button
+        val text = labels(dialog.dialogPane.content as Parent).joinToString("\n") { it.text }
+        assertEquals("Обновления Store", update.text)
+        assertTrue(text.contains("Microsoft Store"))
+        kotlin.test.assertFalse(text.contains("Установка выполняется вручную"))
+        update.fire()
+        assertEquals(1, checked)
     }
 
     private fun labels(parent: Parent): List<Label> = parent.childrenUnmodifiable.flatMap { child ->

@@ -1,7 +1,13 @@
 cmake_minimum_required(VERSION 3.20)
 
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../version.txt" G134OFFICE_VERSION)
+string(STRIP "${G134OFFICE_VERSION}" G134OFFICE_VERSION)
+if(NOT G134OFFICE_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
+    message(FATAL_ERROR "Invalid version.txt: ${G134OFFICE_VERSION}")
+endif()
+
 project(G134OfficeLite
-    VERSION 0.2.0
+    VERSION ${G134OFFICE_VERSION}
     LANGUAGES CXX
 )
 
@@ -33,7 +39,9 @@ else()
         target_compile_options(lite_text PRIVATE /utf-8 /W4 /permissive-)
     endif()
 
+    configure_file(src/version.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/version.h" @ONLY)
     add_executable(G134OfficeLite WIN32 src/main.cpp src/app.rc)
+    target_include_directories(G134OfficeLite PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_compile_definitions(G134OfficeLite PRIVATE UNICODE _UNICODE)
     target_link_libraries(G134OfficeLite PRIVATE lite_text user32 gdi32 comdlg32 shell32 comctl32 ole32 uuid)
     if(MSVC)

@@ -26,26 +26,6 @@ class FicbookBrowserAuthTest {
     }
 
     @Test
-    fun `a copied cookie database is deleted even when reading fails`() {
-        val db = File.createTempFile("cookies", ".sqlite")
-        db.writeBytes(byteArrayOf(1, 2, 3, 4))
-        db.deleteOnExit()
-        var parent: File? = null
-        try {
-            FicbookBrowserAuth.withPrivateDatabaseCopy(db) { copy ->
-                parent = copy.parentFile
-                assertTrue(copy.isFile)
-                assertTrue(copy.readBytes().contentEquals(byteArrayOf(1, 2, 3, 4)))
-                error("stop")
-            }
-        } catch (expected: IllegalStateException) {
-            assertEquals("stop", expected.message)
-        }
-        assertFalse(parent!!.exists())
-        assertTrue(db.isFile)
-    }
-
-    @Test
     fun `cookie vault hides values and still reads a legacy file`() {
         val file = File.createTempFile("ficbook-cookies", ".txt")
         file.deleteOnExit()

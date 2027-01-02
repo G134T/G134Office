@@ -1,14 +1,15 @@
 #include <windows.h>
 #pragma code_page(65001)
 #include "resource.h"
+#include "version.h"
 
 IDI_APP ICON "g134.ico"
 
 1 RT_MANIFEST "app.manifest"
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 0, 2, 0, 0
-PRODUCTVERSION 0, 2, 0, 0
+FILEVERSION G134OFFICE_VERSION_NUM
+PRODUCTVERSION G134OFFICE_VERSION_NUM
 FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
 FILEFLAGS 0
 FILEOS VOS_NT_WINDOWS32
@@ -20,9 +21,9 @@ BEGIN
         BLOCK "041904B0"
         BEGIN
             VALUE "FileDescription", "G134Office Lite"
-            VALUE "FileVersion", "0.2.0"
+            VALUE "FileVersion", G134OFFICE_VERSION_STR
             VALUE "ProductName", "G134Office Lite"
-            VALUE "ProductVersion", "0.2.0"
+            VALUE "ProductVersion", G134OFFICE_VERSION_STR
         END
     END
     BLOCK "VarFileInfo"

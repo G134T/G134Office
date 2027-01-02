@@ -28,6 +28,7 @@ import javafx.scene.web.WebEngine
 import javafx.scene.web.WebView
 import javafx.stage.Stage
 import javafx.util.Duration
+import org.example.DistributionChannel
 import org.example.engine.Align
 import org.example.engine.EditorCanvas
 import org.example.fanfic.BrowserSession
@@ -207,7 +208,8 @@ class FicbookWorkspace(
         }
         HBox.setHgrow(address, Priority.ALWAYS)
         address.promptText = "ficbook.net"
-        nav.children.addAll(back, forward, reload, address, fromBrowser, resetSession, exit)
+        nav.children.addAll(back, forward, reload, address,
+            if (DistributionChannel.isMicrosoftStore()) login else fromBrowser, resetSession, exit)
         header.children.add(nav)
 
         editorColumn.padding = Insets(12.0, 16.0, 12.0, 16.0)
@@ -363,6 +365,7 @@ class FicbookWorkspace(
     }
 
     private fun importFromBrowser() {
+        if (DistributionChannel.isMicrosoftStore()) return
         showSite()
         status.text = "Ищу вход в Фикбук в браузерах на этом ПК…"
         fromBrowser.isDisable = true
@@ -383,6 +386,7 @@ class FicbookWorkspace(
     }
 
     private fun openLoginInDefaultBrowser() {
+        if (DistributionChannel.isMicrosoftStore()) { go(LOGIN); showSite(); return }
         if (browserLoginBusy) return
         val opened = FicbookModeController.openLoginInDefaultBrowser()
         if (!opened) {
@@ -410,6 +414,7 @@ class FicbookWorkspace(
     }
 
     private fun checkBrowserLogin(poll: Timeline) {
+        if (DistributionChannel.isMicrosoftStore()) { poll.stop(); return }
         if (browserLoginScanBusy) return
         browserLoginScanBusy = true
         Thread {
